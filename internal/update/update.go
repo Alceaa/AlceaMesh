@@ -23,6 +23,29 @@ type Release struct {
 	Size    int64  `json:"size,omitempty"`
 }
 
+type Phase string
+
+const (
+	PhaseManifest Phase = "manifest"
+	PhaseDownload Phase = "download"
+	PhaseVerify   Phase = "verify"
+	PhaseLaunch   Phase = "launch"
+)
+
+type Progress struct {
+	Phase    Phase
+	Received int64
+	Total    int64
+}
+
+type Reporter func(Progress)
+
+func (r Reporter) send(progress Progress) {
+	if r != nil {
+		r(progress)
+	}
+}
+
 func IsNewer(current, candidate string) bool {
 	return Compare(current, candidate) < 0
 }
@@ -170,7 +193,7 @@ func (r Release) validate() error {
 	return nil
 }
 
-func Download(ctx context.Context, client *http.Client, release Release, dir string) (string, error) {
+func Download(ctx context.Context, client *http.Client, release Release, dir string, report Reporter) (string, error) {
 	if err := release.validate(); err != nil {
 		return "", err
 	}
@@ -192,6 +215,12 @@ func Download(ctx context.Context, client *http.Client, release Release, dir str
 		return "", fmt.Errorf("update: download status %s", response.Status)
 	}
 
+	total := response.ContentLength
+	if total <= 0 {
+		total = release.Size
+	}
+	report.send(Progress{Phase: PhaseDownload, Received: 0, Total: total})
+
 	target := filepath.Join(dir, "AlceaMesh-Setup-"+release.Version+".exe")
 	partial := target + ".part"
 	file, err := os.Create(partial)
@@ -200,7 +229,7 @@ func Download(ctx context.Context, client *http.Client, release Release, dir str
 	}
 
 	hash := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(file, hash), response.Body)
+	written, copyErr := copyWithProgress(ctx, file, response.Body, hash, total, report)
 	closeErr := file.Close()
 	if copyErr != nil {
 		_ = os.Remove(partial)
@@ -211,6 +240,8 @@ func Download(ctx context.Context, client *http.Client, release Release, dir str
 		return "", closeErr
 	}
 
+	report.send(Progress{Phase: PhaseVerify, Received: written, Total: total})
+
 	got := hex.EncodeToString(hash.Sum(nil))
 	if !strings.EqualFold(got, release.SHA256) {
 		_ = os.Remove(partial)
@@ -220,5 +251,46 @@ func Download(ctx context.Context, client *http.Client, release Release, dir str
 		_ = os.Remove(partial)
 		return "", err
 	}
+	report.send(Progress{Phase: PhaseVerify, Received: written, Total: total})
 	return target, nil
+}
+
+func copyWithProgress(ctx context.Context, file *os.File, source io.Reader, hash io.Writer, total int64, report Reporter) (int64, error) {
+	buffer := make([]byte, 256<<10)
+	step := int64(1 << 20)
+	if total > 0 {
+		if sized := total / 100; sized > step {
+			step = sized
+		}
+	}
+
+	var written int64
+	next := step
+	for {
+		if err := ctx.Err(); err != nil {
+			return written, err
+		}
+		read, readErr := source.Read(buffer)
+		if read > 0 {
+			if _, writeErr := file.Write(buffer[:read]); writeErr != nil {
+				return written, writeErr
+			}
+			_, _ = hash.Write(buffer[:read])
+			written += int64(read)
+			if written >= next {
+				report.send(Progress{Phase: PhaseDownload, Received: written, Total: total})
+				for next <= written {
+					next += step
+				}
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return written, readErr
+		}
+	}
+	report.send(Progress{Phase: PhaseDownload, Received: written, Total: total})
+	return written, nil
 }

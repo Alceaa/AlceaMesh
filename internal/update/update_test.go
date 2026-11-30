@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -104,7 +107,7 @@ func TestDownloadVerifiesChecksum(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	path, err := Download(ctx, server.Client(), release, dir)
+	path, err := Download(ctx, server.Client(), release, dir, nil)
 	if err != nil {
 		t.Fatalf("Download: %v", err)
 	}
@@ -120,7 +123,7 @@ func TestDownloadVerifiesChecksum(t *testing.T) {
 	}
 
 	release.SHA256 = repeat("b", 64)
-	if _, err := Download(ctx, server.Client(), release, dir); err == nil {
+	if _, err := Download(ctx, server.Client(), release, dir, nil); err == nil {
 		t.Fatal("a checksum mismatch must fail")
 	}
 	entries, err := os.ReadDir(dir)
@@ -129,6 +132,95 @@ func TestDownloadVerifiesChecksum(t *testing.T) {
 	}
 	if len(entries) != 1 {
 		t.Errorf("the broken download must be removed, %d entries left", len(entries))
+	}
+}
+
+func TestDownloadReportsProgress(t *testing.T) {
+	payload := bytes.Repeat([]byte("mesh"), 200_000)
+	sum := sha256.Sum256(payload)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+
+	release := Release{
+		Version: "1.1.0",
+		URL:     server.URL,
+		SHA256:  hex.EncodeToString(sum[:]),
+		Size:    int64(len(payload)),
+	}
+
+	var (
+		mu       sync.Mutex
+		progress []Progress
+	)
+	report := func(value Progress) {
+		mu.Lock()
+		progress = append(progress, value)
+		mu.Unlock()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := Download(ctx, server.Client(), release, t.TempDir(), report); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(progress) < 2 {
+		t.Fatalf("expected several progress reports, got %d", len(progress))
+	}
+	if progress[0].Phase != PhaseDownload || progress[0].Received != 0 {
+		t.Errorf("first report = %+v, want a download start", progress[0])
+	}
+	last := progress[len(progress)-1]
+	if last.Phase != PhaseVerify {
+		t.Errorf("last report phase = %q, want %q", last.Phase, PhaseVerify)
+	}
+	if last.Received != int64(len(payload)) || last.Total != int64(len(payload)) {
+		t.Errorf("last report = %+v, want the whole payload", last)
+	}
+
+	previous := int64(-1)
+	finished := false
+	for _, value := range progress {
+		if value.Phase != PhaseDownload {
+			finished = true
+			continue
+		}
+		if finished {
+			t.Errorf("a download report came after the verification started: %+v", value)
+		}
+		if value.Received < previous {
+			t.Errorf("progress went backwards: %d after %d", value.Received, previous)
+		}
+		previous = value.Received
+	}
+}
+
+func TestDownloadReportsVerifyOnMismatch(t *testing.T) {
+	payload := []byte("installer payload")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+
+	release := Release{
+		Version: "1.1.0",
+		URL:     server.URL,
+		SHA256:  repeat("c", 64),
+	}
+
+	var last Progress
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := Download(ctx, server.Client(), release, t.TempDir(), func(value Progress) { last = value }); err == nil {
+		t.Fatal("a checksum mismatch must fail")
+	}
+	if last.Phase != PhaseVerify {
+		t.Errorf("phase = %q, want %q before the checksum comparison", last.Phase, PhaseVerify)
 	}
 }
 
