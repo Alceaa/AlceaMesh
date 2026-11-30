@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { mesh, messageOf } from "../api";
 import type { ConnectionStatus, NetworkTransport, NetworkView, UpdateState } from "../api";
-import { Card, Switch } from "../components";
+import { Card, Switch, UpdateProgress } from "../components";
 import type { Notify } from "../components";
 
 type Props = {
   status: ConnectionStatus | null;
   network: NetworkView | null;
   transport: NetworkTransport | null;
+  update: UpdateState | null;
   onRefresh: (quiet?: boolean) => Promise<void> | void;
+  onUpdateStarted: () => void;
   onNotify: Notify;
 };
 
@@ -19,7 +21,7 @@ const signingLabels: Record<string, string> = {
   unregistered: "Не зарегистрировано",
 };
 
-export default function SettingsView({ status, network, transport, onRefresh, onNotify }: Props) {
+export default function SettingsView({ status, network, transport, update, onRefresh, onUpdateStarted, onNotify }: Props) {
   const [name, setName] = useState(network?.identity.name ?? "");
   const [limit, setLimit] = useState("0");
   const [autostart, setAutostart] = useState(false);
@@ -94,6 +96,7 @@ export default function SettingsView({ status, network, transport, onRefresh, on
   const installUpdate = async () => {
     try {
       const message = await mesh.installUpdate();
+      onUpdateStarted();
       onNotify("ok", "Обновление", message);
     } catch (error) {
       onNotify("error", "Обновление", messageOf(error));
@@ -121,6 +124,7 @@ export default function SettingsView({ status, network, transport, onRefresh, on
   const configured = status?.configured ?? false;
   const signing = network?.signing || "unregistered";
   const signingLabel = signingLabels[signing] ?? "—";
+  const installing = update?.installing ?? false;
 
   const saveName = async () => {
     setSaving(true);
@@ -261,7 +265,7 @@ export default function SettingsView({ status, network, transport, onRefresh, on
                 <input
                   value={invite}
                   onChange={(event) => setInvite(event.target.value)}
-                  placeholder="например, 6721245a6369d1a9e4ffae099b5966cf"
+                  placeholder="Введите полученный код"
                 />
               </div>
               <button className="btn primary" disabled={joining || invite.trim() === ""} onClick={() => void joinNetwork()}>
@@ -275,7 +279,7 @@ export default function SettingsView({ status, network, transport, onRefresh, on
             ? "Устройство подтверждает свои запросы ключом подписи — это ключ, который не покидает компьютер."
             : signing === "revoked"
               ? "Владелец сети отозвал это устройство: попросите новый код приглашения и подключитесь заново."
-              : "Возьмите код приглашения у владельца сети — он выдаёт их командой alceamesh-cli coord invite."}
+              : "Возьмите код приглашения у владельца сети Alcea и введите его сюда."}
         </div>
       </section>
 
@@ -351,6 +355,12 @@ export default function SettingsView({ status, network, transport, onRefresh, on
           <span className="spacer" />
           <span className="hint mono">{version}</span>
         </div>
+        {status?.serviceOutdated ? (
+          <div className="error">
+            Служба работает от версии {status.serviceVersion}: приложение и служба разошлись. Запустите установщик
+            ещё раз, чтобы обновить их вместе.
+          </div>
+        ) : null}
         <Card>
           <div className="switch-row">
             <div className="text">
@@ -367,14 +377,24 @@ export default function SettingsView({ status, network, transport, onRefresh, on
             <Switch checked={autoUpdate} onToggle={(next) => void toggleAutoUpdate(next)} />
           </div>
         </Card>
-        <button className="btn" onClick={() => void checkUpdates()}>
-          Проверить обновления
-        </button>
-        {available ? (
-          <button className="btn btn-primary" onClick={() => void installUpdate()}>
-            Обновить до {available.latest}
-          </button>
-        ) : null}
+        {installing ? (
+          <Card>
+            <UpdateProgress state={update} />
+            <div className="hint">Приложение закроется и откроется заново само — ждать не нужно.</div>
+          </Card>
+        ) : (
+          <>
+            <button className="btn" onClick={() => void checkUpdates()}>
+              Проверить обновления
+            </button>
+            {available ? (
+              <button className="btn btn-primary" onClick={() => void installUpdate()}>
+                Обновить до {available.latest}
+              </button>
+            ) : null}
+          </>
+        )}
+        {update?.error ? <div className="error">{update.error}</div> : null}
         {updateSource ? <span className="hint mono">{updateSource}</span> : null}
         {tray ? (
           <button className="btn" onClick={() => void hideToTray()}>

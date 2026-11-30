@@ -272,6 +272,22 @@ button.badge:hover { background-color: var(--bg-surface-hover); }
 .progress { height: 6px; border-radius: 999px; background-color: var(--bg-inset); overflow: hidden; }
 .progress-bar { height: 100%; width: 0; background-color: var(--accent); transition: width 0.2s ease; }
 .progress-bar[data-done="1"] { background-color: var(--success); }
+.update-progress { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; }
+.stages { list-style: none; display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; }
+.stages li { display: flex; align-items: center; gap: 8px; color: var(--text-faint); font-size: 12.5px; }
+.stages li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+  opacity: 0.45;
+  flex: none;
+}
+.stages li.is-current { color: var(--accent); }
+.stages li.is-current::before { opacity: 1; }
+.stages li.is-done { color: var(--success); }
+.stages li.is-done::before { opacity: 1; }
 code {
   padding: 1px 5px;
   border-radius: 4px;

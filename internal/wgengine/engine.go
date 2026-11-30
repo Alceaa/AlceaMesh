@@ -35,6 +35,7 @@ type Tunnel struct {
 	endpointRoutes  []netip.Prefix
 	endpointNextHop netip.Addr
 	endpointLUID    uint64
+	endpointNeeded  bool
 }
 
 func New(name string, cfg *wgconf.Config) *Tunnel {
@@ -115,4 +116,37 @@ func (t *Tunnel) IpcGet() (string, error) {
 		return "", fmt.Errorf("tunnel %q is not running", t.Name)
 	}
 	return t.dev.IpcGet()
+}
+
+func (t *Tunnel) Stats() ([]PeerStats, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.running || t.dev == nil {
+		return nil, fmt.Errorf("tunnel %q is not running", t.Name)
+	}
+	raw, err := t.dev.IpcGet()
+	if err != nil {
+		return nil, fmt.Errorf("read tunnel state: %w", err)
+	}
+	return parseUAPI(raw), nil
+}
+
+func (t *Tunnel) PinnedEndpoints() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	routes := make([]string, 0, len(t.endpointRoutes))
+	for _, prefix := range t.endpointRoutes {
+		routes = append(routes, prefix.String())
+	}
+	return routes
+}
+
+func (t *Tunnel) ServerRouteState() (bool, []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	routes := make([]string, 0, len(t.endpointRoutes))
+	for _, prefix := range t.endpointRoutes {
+		routes = append(routes, prefix.String())
+	}
+	return t.endpointNeeded, routes
 }

@@ -57,6 +57,10 @@ export function UpdateSource(): $CancellablePromise<string> {
     return $Call.ByID(3048833656);
 }
 
+export function UpdateStatus(): $CancellablePromise<$models.UpdateState> {
+    return $Call.ByID(1412812943);
+}
+
 export function Version(): $CancellablePromise<string> {
     return $Call.ByID(2076696440);
 }

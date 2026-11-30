@@ -39,6 +39,7 @@ export const mesh = {
   startService: (asAdmin: boolean): Promise<ServiceState> => MetaService.StartService(asAdmin),
   serviceRunning: (): Promise<boolean> => MetaService.ServiceRunning(),
   updateCheck: (): Promise<UpdateState> => MetaService.UpdateCheck(),
+  updateStatus: (): Promise<UpdateState> => MetaService.UpdateStatus(),
   installUpdate: (): Promise<string> => MetaService.InstallUpdate(),
   autoUpdate: (): Promise<boolean> => MetaService.AutoUpdate(),
   setAutoUpdate: (enabled: boolean): Promise<void> => MetaService.SetAutoUpdate(enabled),

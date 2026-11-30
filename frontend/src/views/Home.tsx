@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { mesh, messageOf } from "../api";
 import type { ConnectionStatus, NetworkTransport, NetworkView, ServiceState, UpdateState } from "../api";
-import { Card, Switch } from "../components";
+import { Card, Switch, UpdateProgress, formatTraffic, handshakeLabel } from "../components";
 import type { Notify } from "../components";
 
 type Props = {
   status: ConnectionStatus | null;
   network: NetworkView | null;
   transport: NetworkTransport | null;
+  update: UpdateState | null;
   busy: boolean;
   onRefresh: (quiet?: boolean) => Promise<void> | void;
+  onUpdateStarted: () => void;
   onNotify: Notify;
   onGoSettings: () => void;
 };
@@ -18,16 +20,21 @@ export default function HomeView({
   status,
   network,
   transport,
+  update,
   busy,
   onRefresh,
+  onUpdateStarted,
   onNotify,
   onGoSettings,
 }: Props) {
   const [pending, setPending] = useState(false);
   const [service, setService] = useState<ServiceState | null>(null);
-  const [update, setUpdate] = useState<UpdateState | null>(null);
+  const [available, setAvailable] = useState<UpdateState | null>(null);
   const [dismissed, setDismissed] = useState("");
-  const [installing, setInstalling] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const autoStarted = useRef("");
+
+  const installing = update?.installing ?? false;
 
   const configured = status?.configured ?? false;
   const running = status?.running ?? false;
@@ -47,21 +54,24 @@ export default function HomeView({
   };
 
   const startInstall = async () => {
-    setInstalling(true);
+    setStarting(true);
     try {
       const message = await mesh.installUpdate();
+      onUpdateStarted();
       onNotify("ok", "Обновление", message);
     } catch (error) {
-      setInstalling(false);
-      setUpdate((current) => (current ? { ...current, auto: false } : current));
       onNotify("error", "Обновление", messageOf(error));
+    } finally {
+      setStarting(false);
     }
   };
 
   useEffect(() => {
-    if (!update || !update.available || !update.auto) return;
+    if (!available?.available || !available.auto || installing) return;
+    if (autoStarted.current === available.latest) return;
+    autoStarted.current = available.latest;
     void startInstall();
-  }, [update]);
+  }, [available, installing]);
 
   useEffect(() => {
     if (serviceUp) {
@@ -88,9 +98,9 @@ export default function HomeView({
       try {
         const state = await mesh.updateCheck();
         if (cancelled) return;
-        setUpdate(state.available ? state : null);
+        setAvailable(state.available ? state : null);
       } catch {
-        if (!cancelled) setUpdate(null);
+        if (!cancelled) setAvailable(null);
       }
     };
     const timer = window.setTimeout(() => void check(), 15000);
@@ -129,40 +139,55 @@ export default function HomeView({
 
   return (
     <>
-      {update && update.available && update.latest !== dismissed ? (
+      {installing ? (
+        <section className="section">
+          <div className="section-head">
+            <h2>Обновление</h2>
+            <span className="spacer" />
+            <span className="badge is-on">{update?.latest || "—"}</span>
+          </div>
+          <Card>
+            <UpdateProgress state={update} />
+            <div className="hint">
+              Приложение закроется и откроется заново само — ждать не нужно.
+            </div>
+          </Card>
+        </section>
+      ) : available && available.available && available.latest !== dismissed ? (
         <section className="section">
           <div className="section-head">
             <h2>Доступно обновление</h2>
             <span className="spacer" />
-            <span className="badge is-on">{update.latest}</span>
+            <span className="badge is-on">{available.latest}</span>
           </div>
           <Card>
             <div className="card-body">
               <div className="row">
                 <span className="label">Установлено</span>
-                <span className="value mono">{update.current}</span>
+                <span className="value mono">{available.current}</span>
               </div>
-              {update.notes ? (
+              {available.notes ? (
                 <div className="row">
                   <span className="label">Что нового</span>
-                  <span className="value">{update.notes}</span>
+                  <span className="value">{available.notes}</span>
                 </div>
               ) : null}
             </div>
             <div className="card-foot">
-              <button className="btn btn-primary" disabled={installing} onClick={() => void startInstall()}>
+              <button className="btn btn-primary" disabled={starting} onClick={() => void startInstall()}>
                 Обновить сейчас
               </button>
-              <button className="btn" disabled={installing} onClick={() => setDismissed(update.latest)}>
+              <button className="btn" disabled={starting} onClick={() => setDismissed(available.latest)}>
                 Позже
               </button>
             </div>
-            {installing ? (
-              <div className="hint">
-                Скачиваю обновление и запускаю установщик: приложение закроется и откроется заново.
-              </div>
-            ) : null}
           </Card>
+        </section>
+      ) : null}
+
+      {update?.error ? (
+        <section className="section">
+          <div className="error">{update.error}</div>
         </section>
       ) : null}
 
@@ -190,7 +215,27 @@ export default function HomeView({
                 <span className="label">Соединение</span>
                 <span className="value">{connectionLabel}</span>
               </div>
+              {running && status?.hasStats ? (
+                <>
+                  <div className="row">
+                    <span className="label">Связь с сервером</span>
+                    <span className="value">{handshakeLabel(status?.handshakeAge ?? 0)}</span>
+                  </div>
+                  <div className="row">
+                    <span className="label">Трафик</span>
+                    <span className="value mono">
+                      {formatTraffic(status?.rxBytes ?? 0)} получено · {formatTraffic(status?.txBytes ?? 0)} отправлено
+                    </span>
+                  </div>
+                </>
+              ) : null}
             </div>
+            {running && status?.serverRouteNeeded && (status?.serverRoutes ?? []).length === 0 ? (
+              <div className="error">
+                Маршрут к серверу вне туннеля не добавлен: туннель поднят, но данные не пойдут. Обновите приложение
+                или напишите нам — это ошибка сети, а не вашего конфигурационного файла.
+              </div>
+            ) : null}
             <div className="card-foot">
               <button
                 className={running ? "btn" : "btn btn-primary"}
@@ -234,6 +279,13 @@ export default function HomeView({
             ) : null}
           </div>
         )}
+
+        {status?.serviceOutdated ? (
+          <div className="error">
+            Служба AlceaMesh обновлена не полностью: работает версия {status.serviceVersion}. Закройте приложение и
+            запустите установщик ещё раз — он обновит и службу, и приложение.
+          </div>
+        ) : null}
       </section>
 
       <section className="section">

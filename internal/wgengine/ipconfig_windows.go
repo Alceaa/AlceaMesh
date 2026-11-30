@@ -216,6 +216,7 @@ func (t *Tunnel) pinEndpointRoutes(endpoints []netip.Addr, routes []*winipcfg.Ro
 	if len(pinned) == 0 {
 		return nil
 	}
+	t.endpointNeeded = true
 
 	nextHop, gatewayLUID, ok := defaultRouteV4()
 	if !ok {

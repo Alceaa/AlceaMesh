@@ -38,18 +38,26 @@ type StatusResult struct {
 }
 
 type TunnelInfo struct {
-	Name      string     `json:"name"`
-	Running   bool       `json:"running"`
-	Addresses []string   `json:"addresses,omitempty"`
-	DNS       []string   `json:"dns,omitempty"`
-	MTU       int        `json:"mtu,omitempty"`
-	Peers     []PeerInfo `json:"peers,omitempty"`
+	Name              string     `json:"name"`
+	Running           bool       `json:"running"`
+	Addresses         []string   `json:"addresses,omitempty"`
+	DNS               []string   `json:"dns,omitempty"`
+	MTU               int        `json:"mtu,omitempty"`
+	EndpointRoutes    []string   `json:"endpoint_routes,omitempty"`
+	ServerRouteNeeded bool       `json:"server_route_needed,omitempty"`
+	Peers             []PeerInfo `json:"peers,omitempty"`
 }
 
 type PeerInfo struct {
 	Endpoint            string   `json:"endpoint,omitempty"`
 	AllowedIPs          []string `json:"allowed_ips,omitempty"`
 	PersistentKeepalive int      `json:"persistent_keepalive,omitempty"`
+	HasStats            bool     `json:"has_stats,omitempty"`
+	LiveEndpoint        string   `json:"live_endpoint,omitempty"`
+	LastHandshake       int64    `json:"last_handshake,omitempty"`
+	HandshakeAge        int64    `json:"handshake_age,omitempty"`
+	TxBytes             int64    `json:"tx_bytes,omitempty"`
+	RxBytes             int64    `json:"rx_bytes,omitempty"`
 }
 
 type TunnelUpParams struct {

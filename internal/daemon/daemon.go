@@ -6,6 +6,7 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"time"
 
 	"alceacore.ru/alceamesh/internal/ipc"
 	"alceacore.ru/alceamesh/internal/wgconf"
@@ -132,12 +133,15 @@ func loadConfig(p ipc.TunnelUpParams) (*wgconf.Config, error) {
 }
 
 func tunnelInfo(name string, mt *managedTunnel) ipc.TunnelInfo {
+	needed, routes := mt.tunnel.ServerRouteState()
 	info := ipc.TunnelInfo{
-		Name:      name,
-		Running:   mt.tunnel.Running(),
-		Addresses: mt.cfg.Interface.Address,
-		DNS:       mt.cfg.Interface.DNS,
-		MTU:       mt.cfg.Interface.MTU,
+		Name:              name,
+		Running:           mt.tunnel.Running(),
+		Addresses:         mt.cfg.Interface.Address,
+		DNS:               mt.cfg.Interface.DNS,
+		MTU:               mt.cfg.Interface.MTU,
+		EndpointRoutes:    routes,
+		ServerRouteNeeded: needed,
 	}
 	for _, peer := range mt.cfg.Peers {
 		info.Peers = append(info.Peers, ipc.PeerInfo{
@@ -146,5 +150,30 @@ func tunnelInfo(name string, mt *managedTunnel) ipc.TunnelInfo {
 			PersistentKeepalive: peer.PersistentKeepalive,
 		})
 	}
+	applyStats(&info, mt.tunnel)
 	return info
+}
+
+func applyStats(info *ipc.TunnelInfo, tunnel *wgengine.Tunnel) {
+	stats, err := tunnel.Stats()
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for index := range info.Peers {
+		if index >= len(stats) {
+			return
+		}
+		stat := stats[index]
+		info.Peers[index].HasStats = true
+		info.Peers[index].LiveEndpoint = stat.Endpoint
+		info.Peers[index].TxBytes = stat.TxBytes
+		info.Peers[index].RxBytes = stat.RxBytes
+		if stat.LastHandshake.IsZero() {
+			info.Peers[index].HandshakeAge = -1
+			continue
+		}
+		info.Peers[index].LastHandshake = stat.LastHandshake.Unix()
+		info.Peers[index].HandshakeAge = int64(now.Sub(stat.LastHandshake).Seconds())
+	}
 }

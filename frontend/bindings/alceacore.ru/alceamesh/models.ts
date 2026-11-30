@@ -19,6 +19,14 @@ export interface ConnectionStatus {
     "peers": number;
     "serviceUp": boolean;
     "message": string;
+    "serverRoutes": string[] | null;
+    "serverRouteNeeded": boolean;
+    "hasStats": boolean;
+    "handshakeAge": number;
+    "rxBytes": number;
+    "txBytes": number;
+    "serviceVersion": string;
+    "serviceOutdated": boolean;
 }
 
 export interface DeviceView {
@@ -105,4 +113,10 @@ export interface UpdateState {
     "available": boolean;
     "auto": boolean;
     "message": string;
+    "phase": string;
+    "received": number;
+    "total": number;
+    "installing": boolean;
+    "error": string;
+    "updated": string;
 }
