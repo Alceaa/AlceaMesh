@@ -1,8 +1,10 @@
 package wgconf
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"net"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 type Config struct {
@@ -48,12 +51,55 @@ func ParseFile(path string) (*Config, error) {
 	return Parse(data)
 }
 
+func decodeText(data []byte) string {
+	switch {
+	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
+		return string(data[3:])
+	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}):
+		return decodeUTF16(data[2:], binary.LittleEndian)
+	case bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
+		return decodeUTF16(data[2:], binary.BigEndian)
+	}
+	return string(data)
+}
+
+func decodeUTF16(data []byte, order binary.ByteOrder) string {
+	units := make([]uint16, 0, len(data)/2)
+	for index := 0; index+1 < len(data); index += 2 {
+		units = append(units, order.Uint16(data[index:index+2]))
+	}
+	return string(utf16.Decode(units))
+}
+
+func normalizeAddresses(value string) string {
+	parts := strings.Split(value, ",")
+	for index, part := range parts {
+		parts[index] = normalizeAddress(part)
+	}
+	return strings.Join(parts, ",")
+}
+
+func normalizeAddress(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || strings.Contains(trimmed, "/") {
+		return trimmed
+	}
+	addr, err := netip.ParseAddr(trimmed)
+	if err != nil {
+		return trimmed
+	}
+	if addr.Is4() {
+		return trimmed + "/32"
+	}
+	return trimmed + "/128"
+}
+
 func Parse(data []byte) (*Config, error) {
 	cfg := &Config{}
 	section := ""
 	peerIdx := -1
 
-	for i, raw := range strings.Split(string(data), "\n") {
+	for i, raw := range strings.Split(decodeText(data), "\n") {
 		lineNo := i + 1
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
@@ -103,7 +149,7 @@ func assign(cfg *Config, section string, peerIdx int, key, val string, line int)
 		case "privatekey":
 			iface.PrivateKey = val
 		case "address":
-			iface.Address = appendList(iface.Address, val)
+			iface.Address = appendList(iface.Address, normalizeAddresses(val))
 		case "dns":
 			iface.DNS = appendList(iface.DNS, val)
 		case "mtu":
@@ -166,6 +212,40 @@ func assign(cfg *Config, section string, peerIdx int, key, val string, line int)
 		return fmt.Errorf("line %d: key %q outside of a section", line, key)
 	}
 	return nil
+}
+
+var explanations = []struct{ match, text string }{
+	{"unknown section", "В файле есть раздел, которого не бывает в WireGuard. Проверьте, что выбран правильный .conf."},
+	{`expected "Key = Value"`, "Файл не разбирается: строка не похожа на «Ключ = Значение». Частая причина — файл сохранён как UTF-16 или с BOM (Блокнот): сохраните его как UTF-8."},
+	{"outside of a section", "В файле есть параметр вне разделов [Interface] и [Peer]."},
+	{"unknown [Interface] key", "В разделе [Interface] есть неизвестный параметр."},
+	{"unknown [Peer] key", "В разделе [Peer] есть неизвестный параметр."},
+	{"interface private key is required", "В файле нет закрытого ключа (PrivateKey) — это не конфигурация WireGuard."},
+	{"interface private key", "Закрытый ключ интерфейса повреждён или скопирован не полностью."},
+	{"invalid interface address", "Адрес интерфейса указан неверно: нужен вид адрес/маска, например 10.66.66.5/24."},
+	{"invalid allowed ip", "В AllowedIPs указан адрес неверно: нужен вид адрес/маска, например 10.66.66.0/24."},
+	{"public key is required", "В файле нет публичного ключа сервера (PublicKey в разделе [Peer])."},
+	{"public key", "Публичный ключ сервера повреждён или скопирован не полностью."},
+	{"preshared key", "PresharedKey в файле повреждён или скопирован не полностью."},
+	{"listen port out of range", "Порт в конфигурации вне допустимого диапазона (0–65535)."},
+	{"persistent keepalive out of range", "PersistentKeepalive вне допустимого диапазона (0–65535)."},
+	{"invalid MTU value", "MTU в файле указан не числом."},
+	{"invalid ListenPort value", "ListenPort в файле указан не числом."},
+	{"invalid PersistentKeepalive value", "PersistentKeepalive в файле указан не числом."},
+	{"invalid FwMark value", "FwMark в файле указан не числом."},
+}
+
+func Explain(err error) string {
+	if err == nil {
+		return ""
+	}
+	message := err.Error()
+	for _, rule := range explanations {
+		if strings.Contains(message, rule.match) {
+			return rule.text
+		}
+	}
+	return "Файл конфигурации не подходит. Проверьте, что это .conf из WireGuard."
 }
 
 func (c *Config) Validate() error {

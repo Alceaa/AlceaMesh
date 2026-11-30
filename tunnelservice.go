@@ -9,6 +9,7 @@ import (
 	"alceacore.ru/alceamesh/internal/ipc"
 	"alceacore.ru/alceamesh/internal/naming"
 	"alceacore.ru/alceamesh/internal/settings"
+	buildversion "alceacore.ru/alceamesh/internal/version"
 	"alceacore.ru/alceamesh/internal/wgconf"
 )
 
@@ -21,15 +22,23 @@ func NewTunnelService() *TunnelService {
 }
 
 type ConnectionStatus struct {
-	Configured bool   `json:"configured"`
-	Running    bool   `json:"running"`
-	Name       string `json:"name"`
-	Network    string `json:"network"`
-	Address    string `json:"address"`
-	Endpoint   string `json:"endpoint"`
-	Peers      int    `json:"peers"`
-	ServiceUp  bool   `json:"serviceUp"`
-	Message    string `json:"message"`
+	Configured        bool     `json:"configured"`
+	Running           bool     `json:"running"`
+	Name              string   `json:"name"`
+	Network           string   `json:"network"`
+	Address           string   `json:"address"`
+	Endpoint          string   `json:"endpoint"`
+	Peers             int      `json:"peers"`
+	ServiceUp         bool     `json:"serviceUp"`
+	Message           string   `json:"message"`
+	ServerRoutes      []string `json:"serverRoutes"`
+	ServerRouteNeeded bool     `json:"serverRouteNeeded"`
+	HasStats          bool     `json:"hasStats"`
+	HandshakeAge      int64    `json:"handshakeAge"`
+	RxBytes           int64    `json:"rxBytes"`
+	TxBytes           int64    `json:"txBytes"`
+	ServiceVersion    string   `json:"serviceVersion"`
+	ServiceOutdated   bool     `json:"serviceOutdated"`
 }
 
 type ConfigSummary struct {
@@ -74,9 +83,20 @@ func (s *TunnelService) Status() (ConnectionStatus, error) {
 		status.Message = friendlyText(err, fallbackService)
 		return status, nil
 	}
+	status.ServiceVersion = result.Version
+	status.ServiceOutdated = result.Version != "" && result.Version != buildversion.String()
 	for _, tunnel := range result.Tunnels {
-		if tunnel.Name == status.Name && tunnel.Running {
-			status.Running = true
+		if tunnel.Name != status.Name || !tunnel.Running {
+			continue
+		}
+		status.Running = true
+		status.ServerRoutes = tunnel.EndpointRoutes
+		status.ServerRouteNeeded = tunnel.ServerRouteNeeded
+		if len(tunnel.Peers) > 0 {
+			status.HasStats = tunnel.Peers[0].HasStats
+			status.HandshakeAge = tunnel.Peers[0].HandshakeAge
+			status.RxBytes = tunnel.Peers[0].RxBytes
+			status.TxBytes = tunnel.Peers[0].TxBytes
 		}
 	}
 	return status, nil
@@ -173,7 +193,7 @@ func (s *TunnelService) Config() (string, error) {
 func saveConfig(name string, data []byte) (ConfigSummary, error) {
 	config, err := wgconf.Parse(data)
 	if err != nil {
-		return ConfigSummary{}, errors.New("Не удалось прочитать файл конфигурации. Проверьте, что выбран правильный файл .conf.")
+		return ConfigSummary{}, errors.New(wgconf.Explain(err))
 	}
 
 	stored, err := settings.Load()
