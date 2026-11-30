@@ -20,6 +20,7 @@ var (
 )
 
 func main() {
+	updateStartupGate()
 	peerService := NewPeerService()
 	startMinimised = trayRequested()
 
@@ -33,6 +34,7 @@ func main() {
 			application.NewService(&MetaService{}),
 		},
 		OnShutdown: func() {
+			updateShutdownCleanup()
 			peerService.Shutdown()
 		},
 		SingleInstance: &application.SingleInstanceOptions{

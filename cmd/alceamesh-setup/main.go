@@ -49,6 +49,8 @@ func main() {
 			options.DryRun = true
 		case strings.EqualFold(arg, "--purge"):
 			options.Purge = true
+		case strings.EqualFold(arg, "--restart-app"):
+			options.RestartApp = true
 		case strings.EqualFold(arg, "--dir") && index+2 < len(os.Args):
 			options.Dir = os.Args[index+2]
 		case strings.HasPrefix(strings.ToLower(arg), "--dir="):

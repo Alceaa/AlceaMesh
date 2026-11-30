@@ -56,6 +56,34 @@ func TestPlanMentionsEveryChoice(t *testing.T) {
 	}
 }
 
+func TestPlanMentionsTheRestartAfterUpdate(t *testing.T) {
+	quiet := strings.Join(Plan(Options{Dir: `C:\Apps\AlceaMesh`}), "\n")
+	if strings.Contains(quiet, "после установки") {
+		t.Errorf("a normal install must not promise a restart: %s", quiet)
+	}
+
+	updated := strings.Join(Plan(Options{Dir: `C:\Apps\AlceaMesh`, RestartApp: true}), "\n")
+	if !strings.Contains(updated, "Запустить приложение после установки") {
+		t.Errorf("an update must promise to start the app back: %s", updated)
+	}
+}
+
+func TestInstallDryRunWithRestartChangesNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "AlceaMesh")
+	payload := fstest.MapFS{
+		"alceamesh.exe":  {Data: []byte("app")},
+		"alceameshd.exe": {Data: []byte("daemon")},
+		"wintun.dll":     {Data: []byte("dll")},
+	}
+	options := Options{Dir: dir, Version: "1.1.1", RestartApp: true, DryRun: true}
+	if err := Install(payload, "", options, nil); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+		t.Errorf("a dry run created %d entries in %s", len(entries), dir)
+	}
+}
+
 func TestPlanShowsThePreviousInstallation(t *testing.T) {
 	previous := t.TempDir()
 	for _, name := range []string{"alceamesh.exe", "alceameshd.exe"} {

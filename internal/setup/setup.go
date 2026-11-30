@@ -27,6 +27,7 @@ type Options struct {
 	Shortcuts   bool
 	Service     bool
 	Firewall    bool
+	RestartApp  bool
 	Purge       bool
 	DryRun      bool
 }
@@ -115,6 +116,9 @@ func Plan(options Options) []string {
 		steps = append(steps, "Автозапуск не включать")
 	}
 	steps = append(steps, "Добавить AlceaMesh в «Установка и удаление программ»")
+	if options.RestartApp {
+		steps = append(steps, "Запустить приложение после установки (оно обновляется)")
+	}
 	return steps
 }
 
@@ -128,13 +132,15 @@ func Install(payload fs.FS, selfPath string, options Options, log func(string)) 
 		}
 	}
 	report("Папка установки: %s", options.Dir)
-	appRunning := false
+	restartAfterInstall := options.RestartApp
 
 	knownDirs := removalCandidates(options.Dir, options.PreviousDir, DefaultDir())
 
 	tasks := []step{
 		{title: "Останавливаю запущенные компоненты", run: func() error {
-			appRunning = stopRunningComponents(report)
+			if stopRunningComponents(report) {
+				restartAfterInstall = true
+			}
 			return nil
 		}},
 		{title: "Создаю папку", run: func() error {
@@ -247,7 +253,7 @@ func Install(payload fs.FS, selfPath string, options Options, log func(string)) 
 		}
 	}
 
-	if appRunning && !options.DryRun {
+	if restartAfterInstall && !options.DryRun {
 		report("Запускаю приложение заново…")
 		if err := startApp(filepath.Join(options.Dir, "alceamesh.exe")); err != nil {
 			report("Не удалось запустить приложение: %v", err)
