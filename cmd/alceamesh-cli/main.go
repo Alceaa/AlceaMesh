@@ -16,6 +16,7 @@ import (
 	"alceacore.ru/alceamesh/internal/identity"
 	"alceacore.ru/alceamesh/internal/ipc"
 	"alceacore.ru/alceamesh/internal/naming"
+	"alceacore.ru/alceamesh/internal/trust"
 	buildversion "alceacore.ru/alceamesh/internal/version"
 	"alceacore.ru/alceamesh/internal/wgconf"
 )
@@ -112,6 +113,9 @@ func cmdStatus() error {
 		return err
 	}
 	fmt.Printf("service version: %s\n", result.Version)
+	if result.Version != "" && result.Version != buildversion.String() {
+		fmt.Printf("  (the app is %s — закройте приложение и запустите установщик ещё раз: интерфейс и служба разошлись)\n", buildversion.String())
+	}
 	if len(result.Tunnels) == 0 {
 		fmt.Println("no tunnels")
 		return nil
@@ -228,9 +232,53 @@ func printTunnel(tunnel ipc.TunnelInfo) {
 	if len(tunnel.DNS) > 0 {
 		fmt.Printf("  dns: %s\n", strings.Join(tunnel.DNS, ", "))
 	}
+	if len(tunnel.EndpointRoutes) > 0 {
+		fmt.Printf("  server routes: %s\n", strings.Join(tunnel.EndpointRoutes, ", "))
+	} else if tunnel.Running && tunnel.ServerRouteNeeded {
+		fmt.Println("  server routes: none — трафик к серверу пойдёт внутрь туннеля, соединения не будет")
+	}
 	for i, peer := range tunnel.Peers {
 		fmt.Printf("  peer %d: endpoint=%s allowed_ips=%s\n", i+1, peer.Endpoint, strings.Join(peer.AllowedIPs, ", "))
+		if peer.LiveEndpoint != "" && peer.LiveEndpoint != peer.Endpoint {
+			fmt.Printf("    live endpoint: %s\n", peer.LiveEndpoint)
+		}
+		if tunnel.Running && peer.HasStats {
+			fmt.Printf("    handshake: %s\n", describeHandshake(peer))
+			fmt.Printf("    traffic: %s received, %s sent\n", humanBytes(peer.RxBytes), humanBytes(peer.TxBytes))
+		}
 	}
+}
+
+func describeHandshake(peer ipc.PeerInfo) string {
+	switch {
+	case peer.HandshakeAge < 0:
+		return "never — сервер не подтверждает соединение"
+	case peer.HandshakeAge == 0:
+		return "just now"
+	case peer.HandshakeAge == 1:
+		return "1 second ago"
+	case peer.HandshakeAge < 60:
+		return fmt.Sprintf("%d seconds ago", peer.HandshakeAge)
+	case peer.HandshakeAge < 3600:
+		return fmt.Sprintf("%d minutes ago", peer.HandshakeAge/60)
+	default:
+		return fmt.Sprintf("%d hours ago", peer.HandshakeAge/3600)
+	}
+}
+
+func humanBytes(value int64) string {
+	const unit = 1024
+	if value < unit {
+		return fmt.Sprintf("%d B", value)
+	}
+	units := []string{"KiB", "MiB", "GiB", "TiB"}
+	number := float64(value)
+	index := -1
+	for number >= unit && index < len(units)-1 {
+		number /= unit
+		index++
+	}
+	return fmt.Sprintf("%.1f %s", number, units[index])
 }
 
 type coordFlags struct {
@@ -252,7 +300,28 @@ func (f *coordFlags) client(auth string) (*coordclient.Client, error) {
 	if f.server == "" {
 		return nil, fmt.Errorf("coordinator URL is required (--server or ALCEAMESH_COORDINATOR)")
 	}
-	return coordclient.New(f.server, auth), nil
+	options, err := coordinatorOptions(f.server, auth)
+	if err != nil {
+		return nil, err
+	}
+	return coordclient.NewClient(options)
+}
+
+func coordinatorOptions(server, auth string) (coordclient.Options, error) {
+	options := coordclient.Options{
+		Endpoints: []coordclient.Endpoint{{Name: "server", BaseURL: server}},
+		Auth:      auth,
+		Timeout:   12 * time.Second,
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(server)), "https://") {
+		return options, nil
+	}
+	config, err := trust.TLSConfig()
+	if err != nil {
+		return options, err
+	}
+	options.TLS = config
+	return options, nil
 }
 
 func (f *coordFlags) adminClient() (*coordclient.Client, error) {

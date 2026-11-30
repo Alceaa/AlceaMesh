@@ -24,6 +24,7 @@ const (
 	ReasonReplay            Reason = "replay"
 	ReasonBadSignature      Reason = "bad_signature"
 	ReasonSignatureRequired Reason = "signature_required"
+	ReasonAdminRequired     Reason = "admin_required"
 )
 
 type deviceContextKey struct{}

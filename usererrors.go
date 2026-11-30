@@ -107,6 +107,9 @@ func friendlyText(err error, fallback string) string {
 		if text := rejected.Reason.HumanText(); text != "" {
 			return text
 		}
+		if rejected.Status >= 400 && rejected.Status < 500 {
+			return "Сервер Alcea отклонил запрос. Проверьте введённые данные и повторите."
+		}
 		return fallback
 	}
 

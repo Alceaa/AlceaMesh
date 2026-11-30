@@ -79,8 +79,13 @@ func TestRejectionTexts(t *testing.T) {
 	}
 
 	unknown := &identity.RejectedError{Status: 401, Reason: identity.Reason("unknown_reason"), Detail: "hmm"}
-	if got := friendlyText(unknown, fallbackNetwork); got != fallbackNetwork {
-		t.Errorf("an unknown reason must fall back, got %q", got)
+	if got := friendlyText(unknown, fallbackNetwork); !strings.Contains(got, "Проверьте введённые данные") {
+		t.Errorf("a rejection with an unknown reason must hint at the input, got %q", got)
+	}
+
+	broken := &identity.RejectedError{Status: 503, Reason: identity.Reason("unknown_reason"), Detail: "hmm"}
+	if got := friendlyText(broken, fallbackNetwork); got != fallbackNetwork {
+		t.Errorf("a server-side failure must fall back, got %q", got)
 	}
 
 	wrapped := fmt.Errorf("request failed: %w", rejected)

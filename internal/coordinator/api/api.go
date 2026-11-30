@@ -298,7 +298,7 @@ func (s *Server) authorized(r *http.Request) bool {
 func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 	token, ok := s.bearer(r)
 	if !ok || s.AdminKey == "" || token != s.AdminKey {
-		writeError(w, http.StatusUnauthorized, errors.New("admin key required"))
+		writeAuthError(w, newAuthError(ReasonAdminRequired, "admin key required"))
 		return false
 	}
 	return true

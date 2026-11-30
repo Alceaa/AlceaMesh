@@ -32,12 +32,24 @@ func (c Credentials) PublicKey() string {
 type Reason string
 
 const (
+	ReasonMalformed         Reason = "malformed"
 	ReasonUnknownDevice     Reason = "unknown_device"
 	ReasonRevoked           Reason = "revoked"
 	ReasonStale             Reason = "stale"
 	ReasonReplay            Reason = "replay"
 	ReasonBadSignature      Reason = "bad_signature"
 	ReasonSignatureRequired Reason = "signature_required"
+	ReasonAdminRequired     Reason = "admin_required"
+	ReasonRateLimited       Reason = "rate_limited"
+	ReasonUnknownInvite     Reason = "unknown_invite"
+	ReasonInviteExpired     Reason = "invite_expired"
+	ReasonInviteRevoked     Reason = "invite_revoked"
+	ReasonInviteExhausted   Reason = "invite_exhausted"
+	ReasonUnknownClaim      Reason = "unknown_claim"
+	ReasonClaimExpired      Reason = "claim_expired"
+	ReasonBadProof          Reason = "bad_proof"
+	ReasonBadSignKey        Reason = "bad_sign_key"
+	ReasonNotAttachable     Reason = "not_attachable"
 )
 
 type RejectedError struct {
@@ -77,6 +89,8 @@ func (e *RejectedError) Matches(reason Reason) bool {
 
 func (r Reason) HumanText() string {
 	switch r {
+	case ReasonMalformed:
+		return "Приложение отправило запрос, который сервер не понял. Обновите приложение и попробуйте снова."
 	case ReasonUnknownDevice:
 		return "Устройство не зарегистрировано в сети Alcea. Зарегистрируйтесь заново."
 	case ReasonRevoked:
@@ -89,6 +103,28 @@ func (r Reason) HumanText() string {
 		return "Не удалось подтвердить подлинность устройства. Если это повторяется, зарегистрируйтесь заново."
 	case ReasonSignatureRequired:
 		return "Сеть Alcea требует подписанных запросов. Обновите приложение."
+	case ReasonAdminRequired:
+		return "Нужен ключ администратора сети — эта операция доступна только владельцу."
+	case ReasonRateLimited:
+		return "Слишком много попыток подряд. Подождите минуту и повторите."
+	case ReasonUnknownInvite:
+		return "Такого кода приглашения нет. Проверьте код или возьмите новый у владельца сети."
+	case ReasonInviteExpired:
+		return "Срок действия кода истёк. Возьмите новый код у владельца сети."
+	case ReasonInviteRevoked:
+		return "Код отозван владельцем сети. Возьмите новый код."
+	case ReasonInviteExhausted:
+		return "Этот код уже использован. Возьмите новый код у владельца сети."
+	case ReasonUnknownClaim:
+		return "Привязка не найдена или устарела. Попробуйте подключиться заново."
+	case ReasonClaimExpired:
+		return "Время на привязку истекло. Попробуйте подключиться заново."
+	case ReasonBadProof:
+		return "Не удалось подтвердить, что это ваше устройство. Проверьте, что импортирован правильный файл конфигурации."
+	case ReasonBadSignKey:
+		return "Сервер не принял ключ устройства. Обновите приложение и попробуйте снова."
+	case ReasonNotAttachable:
+		return "Это устройство уже привязано или отозвано владельцем сети."
 	default:
 		return ""
 	}
