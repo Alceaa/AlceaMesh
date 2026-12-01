@@ -296,6 +296,8 @@ func newCoordFlagSet(name string) (*flag.FlagSet, *coordFlags) {
 	return fs, flags
 }
 
+const adminKeyHint = `ключ администратора не задан: передайте --admin-key или задайте переменную ALCEAMESH_ADMIN_KEY (на сервере: export ALCEAMESH_ADMIN_KEY="$(sudo sed -n 's/^ALCEAMESH_ADMIN_KEY=//p' /etc/alceacoord.env | tr -d '"')")`
+
 func (f *coordFlags) client(auth string) (*coordclient.Client, error) {
 	if f.server == "" {
 		return nil, fmt.Errorf("coordinator URL is required (--server or ALCEAMESH_COORDINATOR)")
@@ -326,7 +328,7 @@ func coordinatorOptions(server, auth string) (coordclient.Options, error) {
 
 func (f *coordFlags) adminClient() (*coordclient.Client, error) {
 	if f.adminKey == "" {
-		return nil, fmt.Errorf("admin key is required (--admin-key or ALCEAMESH_ADMIN_KEY)")
+		return nil, fmt.Errorf(adminKeyHint)
 	}
 	return f.client(f.adminKey)
 }
@@ -422,7 +424,7 @@ func cmdCoordDevices(args []string) error {
 		fmt.Println("no devices")
 		return nil
 	}
-	fmt.Printf("%-20s %-16s %-8s %-9s %s\n", "NAME", "MESH IP", "STATE", "SIGNING", "PLATFORM")
+	fmt.Printf("%-20s %-16s %-8s %-9s %-9s %s\n", "NAME", "MESH IP", "STATE", "SIGNING", "PLATFORM", "ID")
 	for _, device := range devices {
 		state := "offline"
 		if device.Online {
@@ -435,7 +437,7 @@ func cmdCoordDevices(args []string) error {
 		case device.SignPublicKey == "":
 			signing = "pending"
 		}
-		fmt.Printf("%-20s %-16s %-8s %-9s %s\n", device.Name, device.MeshIP, state, signing, device.Platform)
+		fmt.Printf("%-20s %-16s %-8s %-9s %-9s %s\n", device.Name, device.MeshIP, state, signing, device.Platform, device.ID)
 	}
 	return nil
 }
@@ -650,23 +652,62 @@ func cmdCoordTokens(args []string) error {
 
 func cmdCoordDelete(args []string) error {
 	fs, flags := newCoordFlagSet("coord delete")
-	id := fs.String("id", "", "device id (required)")
+	id := fs.String("id", "", "device id")
+	name := fs.String("name", "", "delete the only device with this name")
+	meshIP := fs.String("mesh-ip", "", "delete the device with this mesh address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if flags.adminKey == "" {
-		return fmt.Errorf("admin key is required (--admin-key or ALCEAMESH_ADMIN_KEY)")
-	}
-	if *id == "" {
-		return fmt.Errorf("usage: alceamesh-cli coord delete --id DEVICE_ID --admin-key K")
+		return fmt.Errorf(adminKeyHint)
 	}
 	c, err := flags.client(flags.adminKey)
 	if err != nil {
 		return err
 	}
-	if err := c.DeleteDevice(*id); err != nil {
+
+	target := strings.TrimSpace(*id)
+	if target == "" && (strings.TrimSpace(*name) != "" || strings.TrimSpace(*meshIP) != "") {
+		devices, err := c.Devices()
+		if err != nil {
+			return err
+		}
+		target, err = pickDevice(devices, strings.TrimSpace(*name), strings.TrimSpace(*meshIP))
+		if err != nil {
+			return err
+		}
+	}
+	if target == "" {
+		return fmt.Errorf("usage: alceamesh-cli coord delete (--id ID | --name NAME | --mesh-ip IP) --admin-key K")
+	}
+	if err := c.DeleteDevice(target); err != nil {
 		return err
 	}
-	fmt.Printf("device %q removed\n", *id)
+	fmt.Printf("device %q removed\n", target)
 	return nil
+}
+
+func pickDevice(devices []coordinator.DeviceView, name, meshIP string) (string, error) {
+	var matches []coordinator.DeviceView
+	for _, device := range devices {
+		if name != "" && !strings.EqualFold(device.Name, name) {
+			continue
+		}
+		if meshIP != "" && device.MeshIP != meshIP {
+			continue
+		}
+		matches = append(matches, device)
+	}
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("no device matches")
+	case 1:
+		return matches[0].ID, nil
+	default:
+		variants := make([]string, 0, len(matches))
+		for _, match := range matches {
+			variants = append(variants, match.Name+"="+match.ID)
+		}
+		return "", fmt.Errorf("several devices match (%s): use --id", strings.Join(variants, ", "))
+	}
 }
