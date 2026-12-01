@@ -408,6 +408,12 @@ func (c *Client) doWith(method, path string, payload []byte, out any) error {
 
 		if response.StatusCode >= 400 {
 			if rejection := identity.ParseRejection(response.StatusCode, data); rejection != nil {
+				if rejection.Reason == identity.ReasonNotPublic {
+					if lastErr == nil {
+						lastErr = rejection
+					}
+					continue
+				}
 				return rejection
 			}
 			var message struct {

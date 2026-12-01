@@ -50,6 +50,7 @@ const (
 	ReasonBadProof          Reason = "bad_proof"
 	ReasonBadSignKey        Reason = "bad_sign_key"
 	ReasonNotAttachable     Reason = "not_attachable"
+	ReasonNotPublic         Reason = "not_public"
 )
 
 type RejectedError struct {
@@ -125,6 +126,8 @@ func (r Reason) HumanText() string {
 		return "Сервер не принял ключ устройства. Обновите приложение и попробуйте снова."
 	case ReasonNotAttachable:
 		return "Это устройство уже привязано или отозвано владельцем сети."
+	case ReasonNotPublic:
+		return "Сеть Alcea доступна только при включённом VPN. Нажмите «Подключить» и повторите."
 	default:
 		return ""
 	}
