@@ -56,6 +56,7 @@ const (
 	signingPending      = "pending"
 	signingAttached     = "attached"
 	signingRevoked      = "revoked"
+	signingUnconfirmed  = "unconfirmed"
 )
 
 func (s *DeviceService) Network() (NetworkView, error) {
@@ -173,7 +174,7 @@ func signingState(stored *settings.Settings, device *coordinator.Device) string 
 		return signingUnregistered
 	}
 	if strings.TrimSpace(stored.SignPublicKey) != "" {
-		return signingAttached
+		return signingUnconfirmed
 	}
 	return signingPending
 }
@@ -189,7 +190,7 @@ func vpnRunning(stored *settings.Settings) bool {
 	if stored == nil || strings.TrimSpace(stored.ConfigText) == "" {
 		return false
 	}
-	return tunnelRunning(displayName(stored))
+	return tunnelRunning(stored)
 }
 
 func (s *DeviceService) SetAccept(accept bool) error {

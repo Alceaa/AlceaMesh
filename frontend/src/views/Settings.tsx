@@ -19,6 +19,7 @@ const signingLabels: Record<string, string> = {
   pending: "Ожидает привязки",
   revoked: "Отозвано",
   unregistered: "Не зарегистрировано",
+  unconfirmed: "Не подтверждено",
 };
 
 export default function SettingsView({ status, network, transport, update, onRefresh, onUpdateStarted, onNotify }: Props) {
@@ -258,28 +259,28 @@ export default function SettingsView({ status, network, transport, update, onRef
               <span className="value mono">{network?.deviceID || "—"}</span>
             </div>
           </div>
-          {signing !== "attached" ? (
-            <div className="card-foot">
-              <div className="field">
-                <label>Код приглашения</label>
-                <input
-                  value={invite}
-                  onChange={(event) => setInvite(event.target.value)}
-                  placeholder="Введите полученный код"
-                />
-              </div>
-              <button className="btn primary" disabled={joining || invite.trim() === ""} onClick={() => void joinNetwork()}>
-                {joining ? "Подключаюсь…" : "Подключиться к сети"}
-              </button>
+          <div className="card-foot">
+            <div className="field">
+              <label>Код приглашения</label>
+              <input
+                value={invite}
+                onChange={(event) => setInvite(event.target.value)}
+                placeholder="Введите полученный код"
+              />
             </div>
-          ) : null}
+            <button className="btn primary" disabled={joining || invite.trim() === ""} onClick={() => void joinNetwork()}>
+              {joining ? "Подключаюсь…" : "Подключиться к сети"}
+            </button>
+          </div>
         </Card>
         <div className="hint">
           {signing === "attached"
-            ? "Устройство подтверждает свои запросы ключом подписи — это ключ, который не покидает компьютер."
+            ? "Устройство привязано. Если владелец сети выдал новый код — введите его выше: устройство привяжется заново."
             : signing === "revoked"
               ? "Владелец сети отозвал это устройство: попросите новый код приглашения и подключитесь заново."
-              : "Возьмите код приглашения у владельца сети Alcea и введите его сюда."}
+              : signing === "unconfirmed"
+                ? "Состояние подписи не подтверждено: включите VPN и обновите экран — или введите новый код, если получили его от владельца сети."
+                : "Возьмите код приглашения у владельца сети Alcea и введите его сюда."}
         </div>
       </section>
 
