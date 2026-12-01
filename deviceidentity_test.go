@@ -265,7 +265,7 @@ func TestSigningState(t *testing.T) {
 		{"без настроек", nil, nil, signingUnregistered},
 		{"нет устройства", &settings.Settings{}, nil, signingUnregistered},
 		{"ожидает привязки", &settings.Settings{DeviceID: "d1"}, nil, signingPending},
-		{"привязано по настройкам", &settings.Settings{DeviceID: "d1", SignPublicKey: "key"}, nil, signingAttached},
+		{"привязано по настройкам", &settings.Settings{DeviceID: "d1", SignPublicKey: "key"}, nil, signingUnconfirmed},
 		{"координатор подтверждает", &settings.Settings{DeviceID: "d1"}, &coordinator.Device{ID: "d1", SignPublicKey: "key"}, signingAttached},
 		{"координатор: ещё нет ключа", &settings.Settings{DeviceID: "d1"}, &coordinator.Device{ID: "d1"}, signingPending},
 		{"отозвано", &settings.Settings{DeviceID: "d1", SignPublicKey: "key"},

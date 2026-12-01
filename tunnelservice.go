@@ -85,11 +85,16 @@ func (s *TunnelService) Status() (ConnectionStatus, error) {
 	}
 	status.ServiceVersion = result.Version
 	status.ServiceOutdated = result.Version != "" && result.Version != buildversion.String()
-	for _, tunnel := range result.Tunnels {
-		if tunnel.Name != status.Name || !tunnel.Running {
-			continue
+
+	address := ""
+	if status.Configured {
+		if config, err := wgconf.Parse([]byte(stored.ConfigText)); err == nil {
+			address = config.PrimaryAddress()
 		}
+	}
+	if tunnel, ok := runningTunnel(result.Tunnels, status.Name, address); ok {
 		status.Running = true
+		status.Name = tunnel.Name
 		status.ServerRoutes = tunnel.EndpointRoutes
 		status.ServerRouteNeeded = tunnel.ServerRouteNeeded
 		if len(tunnel.Peers) > 0 {
@@ -100,6 +105,21 @@ func (s *TunnelService) Status() (ConnectionStatus, error) {
 		}
 	}
 	return status, nil
+}
+
+func runningTunnel(tunnels []ipc.TunnelInfo, name, address string) (ipc.TunnelInfo, bool) {
+	for _, tunnel := range tunnels {
+		if !tunnel.Running {
+			continue
+		}
+		if tunnel.Name == name {
+			return tunnel, true
+		}
+		if address != "" && carriesAddress(tunnel.Addresses, address) {
+			return tunnel, true
+		}
+	}
+	return ipc.TunnelInfo{}, false
 }
 
 func (s *TunnelService) Connect() error {

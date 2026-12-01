@@ -652,7 +652,7 @@ func (s *PeerService) ensureRelay() {
 		return
 	}
 	identity := identityOf(stored)
-	if identity.MeshIP == "" || !tunnelRunning(displayName(stored)) {
+	if identity.MeshIP == "" || !tunnelRunning(stored) {
 		s.dropRelay()
 		return
 	}
@@ -793,7 +793,10 @@ func (s *PeerService) dropRelay() {
 	}
 }
 
-func tunnelRunning(name string) bool {
+func tunnelRunning(stored *settings.Settings) bool {
+	if stored == nil {
+		return false
+	}
 	conn, err := client.Dial()
 	if err != nil {
 		return false
@@ -804,8 +807,34 @@ func tunnelRunning(name string) bool {
 	if err != nil {
 		return false
 	}
+
+	name := displayName(stored)
+	address := ""
+	if config, err := wgconf.Parse([]byte(stored.ConfigText)); err == nil {
+		address = config.PrimaryAddress()
+	}
+
 	for _, tunnel := range result.Tunnels {
-		if tunnel.Name == name && tunnel.Running {
+		if !tunnel.Running {
+			continue
+		}
+		if tunnel.Name == name {
+			return true
+		}
+		if address != "" && carriesAddress(tunnel.Addresses, address) {
+			return true
+		}
+	}
+	return false
+}
+
+func carriesAddress(addresses []string, address string) bool {
+	for _, item := range addresses {
+		host := strings.TrimSpace(item)
+		if index := strings.Index(host, "/"); index > 0 {
+			host = host[:index]
+		}
+		if host != "" && host == address {
 			return true
 		}
 	}
