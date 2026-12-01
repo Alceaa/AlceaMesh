@@ -248,6 +248,30 @@ func (r *Registry) EnrollWithInvite(req InviteEnrollRequest) (*Device, error) {
 		return nil, ErrInviteExhausted
 	}
 
+	if existing, found, err := r.store.GetDeviceByPublicKey(strings.TrimSpace(req.PublicKey)); err != nil {
+		return nil, err
+	} else if found && !existing.Revoked() {
+		if registered := strings.TrimSpace(existing.SignPublicKey); registered != "" && registered != signKey {
+			return nil, fmt.Errorf("device %s is already registered with another signing key", existing.ID)
+		}
+		existing.SignPublicKey = signKey
+		existing.Name = name
+		existing.Platform = strings.TrimSpace(req.Platform)
+		existing.Legacy = false
+		existing.LastSeen = now
+		if pinned := strings.TrimSpace(invitation.MeshIP); pinned != "" {
+			existing.MeshIP = pinned
+		}
+		if err := r.store.PutDevice(existing); err != nil {
+			return nil, err
+		}
+		invitation.Uses++
+		if err := r.store.PutInvitation(invitation); err != nil {
+			return nil, err
+		}
+		return &existing, nil
+	}
+
 	meshIP, err := r.assignMeshIP(invitation.MeshIP)
 	if err != nil {
 		return nil, err

@@ -457,6 +457,87 @@ func TestInviteLifecycle(t *testing.T) {
 	}
 }
 
+func TestInviteReusesTheDeviceThatAlreadyAnnounced(t *testing.T) {
+	registry, _ := newTestRegistry(t)
+
+	announced, err := registry.Announce(AnnounceRequest{PublicKey: "wg-known", Name: "ноутбук", MeshIP: "10.0.0.15"})
+	if err != nil {
+		t.Fatalf("Announce: %v", err)
+	}
+	if announced.MeshIP != "10.0.0.15" {
+		t.Fatalf("mesh ip = %q, want the address the device reported", announced.MeshIP)
+	}
+
+	key := testSignKey(t)
+	_, code, err := registry.CreateInvite("для Димы", "", 1, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+	device, err := registry.EnrollWithInvite(InviteEnrollRequest{
+		Code:          code,
+		Name:          "Ноутбук",
+		PublicKey:     "wg-known",
+		SignPublicKey: key,
+		Platform:      "windows",
+	})
+	if err != nil {
+		t.Fatalf("EnrollWithInvite: %v", err)
+	}
+
+	if device.ID != announced.ID {
+		t.Errorf("id = %q, want the existing record %q", device.ID, announced.ID)
+	}
+	if device.MeshIP != "10.0.0.15" {
+		t.Errorf("mesh ip = %q, want the address from the announcement", device.MeshIP)
+	}
+	if device.SignPublicKey != key {
+		t.Errorf("sign key = %q, want %q", device.SignPublicKey, key)
+	}
+	if device.Legacy {
+		t.Error("an enrolled device must not stay legacy")
+	}
+	if device.Attachable() {
+		t.Error("an enrolled device must not be attachable again")
+	}
+
+	devices, err := registry.Devices()
+	if err != nil {
+		t.Fatalf("Devices: %v", err)
+	}
+	if len(devices) != 1 {
+		t.Errorf("devices = %d, want a single record (no duplicate for the same WireGuard key)", len(devices))
+	}
+}
+
+func TestInviteRefusesASecondSigningKey(t *testing.T) {
+	registry, _ := newTestRegistry(t)
+
+	if _, err := registry.Announce(AnnounceRequest{PublicKey: "wg-known", Name: "ноутбук"}); err != nil {
+		t.Fatalf("Announce: %v", err)
+	}
+
+	first := testSignKey(t)
+	_, code, err := registry.CreateInvite("", "", 1, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+	if _, err := registry.EnrollWithInvite(InviteEnrollRequest{
+		Code: code, Name: "Ноутбук", PublicKey: "wg-known", SignPublicKey: first,
+	}); err != nil {
+		t.Fatalf("EnrollWithInvite: %v", err)
+	}
+
+	_, second, err := registry.CreateInvite("", "", 1, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+	if _, err := registry.EnrollWithInvite(InviteEnrollRequest{
+		Code: second, Name: "Ноутбук", PublicKey: "wg-known", SignPublicKey: testSignKey(t),
+	}); err == nil {
+		t.Error("a second signing key for the same device must be refused")
+	}
+}
+
 func TestInviteUsesLimit(t *testing.T) {
 	registry, _ := newTestRegistry(t)
 
