@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"alceacore.ru/alceamesh/internal/coordinator/sqlitestore"
 	"alceacore.ru/alceamesh/internal/identity"
 	buildversion "alceacore.ru/alceamesh/internal/version"
+	"alceacore.ru/alceamesh/internal/wgpeers"
 )
 
 func main() {
@@ -77,6 +80,10 @@ func cmdRun(args []string) error {
 	publicListen := fs.String("public-listen", "", "additional address for the public listener (registration, version, ping only)")
 	publicHTTP := fs.Bool("public-http", false, "serve the public listener over plain HTTP (use when a TLS proxy such as Caddy is in front)")
 	panelListen := fs.String("panel-listen", "", "address for the plain-HTTP admin panel (inside the mesh only, e.g. 10.66.66.1:8081)")
+	wgInterface := fs.String("wg-interface", "", "WireGuard interface to manage peers on (empty = off, e.g. wg1)")
+	wgPort := fs.Int("wg-port", 0, "WireGuard listen port to enforce on that interface (0 = leave as it is)")
+	wgSync := fs.Duration("wg-sync", 60*time.Second, "how often to reconcile WireGuard peers (0 = only at startup)")
+	wgDryRun := fs.Bool("wg-dry-run", false, "log the peer changes without applying them")
 	enrollRate := fs.Int("enroll-rate", 10, "registration attempts per minute per address (0 = unlimited)")
 	enrollBurst := fs.Int("enroll-burst", 5, "how many registration attempts may happen back to back")
 	auditLog := fs.String("audit-log", "", "file for security audit events (default: the service log)")
@@ -195,6 +202,20 @@ func cmdRun(args []string) error {
 		}()
 	}
 
+	if *wgInterface != "" {
+		manager, err := wgpeers.NewWgCtrl(*wgInterface, *wgPort)
+		if err != nil {
+			return err
+		}
+		defer manager.Close()
+
+		scope, err := peerScope(*pool)
+		if err != nil {
+			return err
+		}
+		runPeerSync(manager, registry, scope, *wgSync, *wgDryRun)
+	}
+
 	if *tlsCert != "" {
 		if err := httpServer.ListenAndServeTLS(*tlsCert, *tlsKey); err != nil && err != http.ErrServerClosed {
 			return err
@@ -205,6 +226,64 @@ func cmdRun(args []string) error {
 		return err
 	}
 	return nil
+}
+
+func peerScope(pool string) (wgpeers.Scope, error) {
+	prefix, err := netip.ParsePrefix(strings.TrimSpace(pool))
+	if err != nil {
+		return nil, fmt.Errorf("pool %q: %w", pool, err)
+	}
+	return func(peer wgpeers.Peer) bool {
+		for _, allowed := range peer.AllowedIPs {
+			if item, err := netip.ParsePrefix(strings.TrimSpace(allowed)); err == nil && prefix.Contains(item.Addr()) {
+				return true
+			}
+		}
+		return false
+	}, nil
+}
+
+func runPeerSync(manager wgpeers.Manager, registry *coordinator.Registry, scope wgpeers.Scope, every time.Duration, dryRun bool) {
+	sync := func() {
+		desired, err := registry.DevicePeers()
+		if err != nil {
+			log.Printf("wgpeers: не удалось прочитать устройства: %v", err)
+			return
+		}
+		changes, err := wgpeers.Sync(manager, desired, scope, dryRun)
+		if err != nil {
+			log.Printf("wgpeers: %v", err)
+			return
+		}
+		if len(changes) == 0 {
+			return
+		}
+		for _, change := range changes {
+			detail := change.Detail
+			if dryRun {
+				detail += " (только отчёт, изменений не вношу)"
+			}
+			log.Printf("wgpeers: %s %s — %s", change.Action, peerKey(change.Peer.PublicKey), detail)
+		}
+	}
+
+	sync()
+	if every <= 0 {
+		return
+	}
+	go func() {
+		for range time.Tick(every) {
+			sync()
+		}
+	}()
+}
+
+func peerKey(key string) string {
+	trimmed := strings.TrimSpace(key)
+	if len(trimmed) <= 12 {
+		return trimmed
+	}
+	return trimmed[:12] + "…"
 }
 
 func cmdToken(args []string) error {

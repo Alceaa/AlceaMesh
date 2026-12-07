@@ -9,6 +9,7 @@ Type=simple
 User=alceacoord
 Group=alceacoord
 EnvironmentFile=/etc/alceacoord.env
+AmbientCapabilities=CAP_NET_ADMIN
 ExecStart=/usr/local/bin/alceacoord run \
     --listen 10.66.66.1:7443 \
     --tls-cert /etc/alceamesh/ca/server.crt \
@@ -22,6 +23,10 @@ ExecStart=/usr/local/bin/alceacoord run \
     --enroll-rate 10 \
     --enroll-burst 5 \
     --audit-log /var/log/alceacoord/audit.log
+# Своя сеть приложения (см. docs/coordinator.md §10): раскомментировать, когда интерфейс wg1 заведён.
+#    --wg-interface wg1 \
+#    --wg-port 52829 \
+#    --wg-sync 60s \
 Restart=always
 RestartSec=3
 NoNewPrivileges=true

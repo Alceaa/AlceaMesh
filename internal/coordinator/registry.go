@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"alceacore.ru/alceamesh/internal/identity"
+	"alceacore.ru/alceamesh/internal/wgpeers"
 )
 
 const (
@@ -415,6 +416,30 @@ func (r *Registry) Heartbeat(secret string) (*Device, error) {
 		return nil, err
 	}
 	return device, nil
+}
+
+func (r *Registry) DevicePeers() ([]wgpeers.Peer, error) {
+	devices, err := r.store.ListDevices()
+	if err != nil {
+		return nil, err
+	}
+	peers := make([]wgpeers.Peer, 0, len(devices))
+	for _, device := range devices {
+		key := strings.TrimSpace(device.PublicKey)
+		address := strings.TrimSpace(device.MeshIP)
+		if key == "" || address == "" || device.Revoked() {
+			continue
+		}
+		addr, err := netip.ParseAddr(address)
+		if err != nil {
+			continue
+		}
+		peers = append(peers, wgpeers.Peer{
+			PublicKey:  key,
+			AllowedIPs: []string{netip.PrefixFrom(addr, addr.BitLen()).String()},
+		})
+	}
+	return peers, nil
 }
 
 func (r *Registry) Devices() ([]DeviceView, error) {
