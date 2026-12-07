@@ -1,8 +1,10 @@
 package pki
 
 import (
+	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/pbkdf2"
 	"crypto/rand"
@@ -57,7 +59,7 @@ func ParseCertificate(encoded []byte) (*x509.Certificate, error) {
 	return cert, nil
 }
 
-func EncodePrivateKey(key ed25519.PrivateKey, passphrase string) ([]byte, error) {
+func EncodePrivateKey(key any, passphrase string) ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return nil, fmt.Errorf("pki: marshal key: %w", err)
@@ -92,6 +94,44 @@ func DecodePrivateKey(encoded []byte, passphrase string) (ed25519.PrivateKey, er
 		return parsePKCS8(der)
 	default:
 		return nil, fmt.Errorf("pki: unexpected PEM block %q", block.Type)
+	}
+}
+
+func DecodeSigner(encoded []byte, passphrase string) (crypto.Signer, error) {
+	block, _ := pem.Decode(encoded)
+	if block == nil {
+		return nil, errors.New("pki: no private key in PEM")
+	}
+
+	switch block.Type {
+	case plainKeyType:
+		return parseSigner(block.Bytes)
+	case envelopeType:
+		if passphrase == "" {
+			return nil, ErrPassphraseRequired
+		}
+		der, err := open(block.Bytes, passphrase)
+		if err != nil {
+			return nil, err
+		}
+		return parseSigner(der)
+	default:
+		return nil, fmt.Errorf("pki: unexpected PEM block %q", block.Type)
+	}
+}
+
+func parseSigner(der []byte) (crypto.Signer, error) {
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("pki: parse key: %w", err)
+	}
+	switch key := parsed.(type) {
+	case ed25519.PrivateKey:
+		return key, nil
+	case *ecdsa.PrivateKey:
+		return key, nil
+	default:
+		return nil, fmt.Errorf("pki: unsupported key type %T", parsed)
 	}
 }
 

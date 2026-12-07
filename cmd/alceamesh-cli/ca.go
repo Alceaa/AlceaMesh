@@ -62,12 +62,13 @@ func cmdCAInit(args []string) error {
 	dir := fs.String("dir", "", "folder for the CA files (required)")
 	commonName := fs.String("common-name", "AlceaMesh Root CA", "subject common name")
 	years := fs.Int("years", pki.RootYears, "root lifetime in years")
+	keyAlgorithm := fs.String("key", pki.KeyAlgorithmECDSA, "root key algorithm: ecdsa (работает во всех браузерах) or ed25519 (Firefox/Zen не поддерживают)")
 	passphraseFile := fs.String("passphrase-file", "", "file with the passphrase for the root key")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *dir == "" {
-		return fmt.Errorf("usage: alceamesh-cli ca init --dir ./ca [--common-name NAME] [--years N] [--passphrase-file FILE]")
+		return fmt.Errorf("usage: alceamesh-cli ca init --dir ./ca [--common-name NAME] [--years N] [--key ecdsa|ed25519] [--passphrase-file FILE]")
 	}
 	passphrase, err := passphraseFrom(*passphraseFile)
 	if err != nil {
@@ -75,10 +76,11 @@ func cmdCAInit(args []string) error {
 	}
 
 	root, err := pki.InitCA(pki.Options{
-		Dir:        *dir,
-		CommonName: *commonName,
-		Passphrase: passphrase,
-		Years:      *years,
+		Dir:          *dir,
+		CommonName:   *commonName,
+		Passphrase:   passphrase,
+		Years:        *years,
+		KeyAlgorithm: *keyAlgorithm,
 	})
 	if err != nil {
 		return err
@@ -107,12 +109,13 @@ func cmdCAIssue(args []string) error {
 	dns := fs.String("dns", trust.ServerName, "comma-separated DNS names for the certificate")
 	ips := fs.String("ip", "10.66.66.1", "comma-separated IP addresses for the certificate")
 	years := fs.Int("years", pki.ServerYears, "certificate lifetime in years")
+	keyAlgorithm := fs.String("key", pki.KeyAlgorithmECDSA, "leaf key algorithm: ecdsa (works in every browser) or ed25519")
 	passphraseFile := fs.String("passphrase-file", "", "file with the passphrase for the root key")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *dir == "" {
-		return fmt.Errorf("usage: alceamesh-cli ca issue --dir ./ca [--dns NAME] [--ip ADDR] [--years N]")
+		return fmt.Errorf("usage: alceamesh-cli ca issue --dir ./ca [--dns NAME] [--ip ADDR] [--years N] [--key ecdsa|ed25519]")
 	}
 	passphrase, err := passphraseFrom(*passphraseFile)
 	if err != nil {
@@ -134,9 +137,10 @@ func cmdCAIssue(args []string) error {
 		return err
 	}
 	issued, err := root.IssueServerTo(*dir, pki.ServerOptions{
-		DNSNames: names,
-		IPs:      addresses,
-		Years:    *years,
+		DNSNames:     names,
+		IPs:          addresses,
+		Years:        *years,
+		KeyAlgorithm: *keyAlgorithm,
 	})
 	if err != nil {
 		return err
@@ -149,6 +153,7 @@ func cmdCAIssue(args []string) error {
 	fmt.Printf("  ключ:         %s\n", keyPath)
 	fmt.Printf("  имена:        %s\n", strings.Join(names, ", "))
 	fmt.Printf("  адреса:       %s\n", *ips)
+	fmt.Printf("  ключ:         %s\n", strings.ToLower(strings.TrimSpace(*keyAlgorithm)))
 	fmt.Printf("  действует до: %s\n", issued.Certificate.NotAfter.Format("2006-01-02"))
 	fmt.Println()
 	fmt.Println("Запуск координатора:")

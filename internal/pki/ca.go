@@ -1,7 +1,11 @@
 package pki
 
 import (
+	"bytes"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -12,6 +16,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -23,17 +28,26 @@ const (
 
 type Root struct {
 	Cert   *x509.Certificate
-	Signer ed25519.PrivateKey
+	Signer crypto.Signer
 }
 
 type Issued struct {
 	Certificate *x509.Certificate
-	PrivateKey  ed25519.PrivateKey
+	PrivateKey  crypto.Signer
 	CertPEM     []byte
 	KeyPEM      []byte
 }
 
-func CreateRoot(commonName string, years int) (*Root, []byte, ed25519.PrivateKey, error) {
+const (
+	KeyAlgorithmECDSA   = "ecdsa"
+	KeyAlgorithmEd25519 = "ed25519"
+)
+
+func CreateRoot(commonName string, years int) (*Root, []byte, crypto.Signer, error) {
+	return CreateRootWithAlgorithm(commonName, years, KeyAlgorithmECDSA)
+}
+
+func CreateRootWithAlgorithm(commonName string, years int, algorithm string) (*Root, []byte, crypto.Signer, error) {
 	if commonName == "" {
 		commonName = "AlceaMesh Root CA"
 	}
@@ -41,9 +55,9 @@ func CreateRoot(commonName string, years int) (*Root, []byte, ed25519.PrivateKey
 		years = RootYears
 	}
 
-	public, private, err := ed25519.GenerateKey(rand.Reader)
+	signer, public, err := generateSigner(algorithm)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("pki: generate root key: %w", err)
+		return nil, nil, nil, err
 	}
 	serial, err := randomSerial()
 	if err != nil {
@@ -61,7 +75,7 @@ func CreateRoot(commonName string, years int) (*Root, []byte, ed25519.PrivateKey
 		IsCA:                  true,
 		MaxPathLenZero:        true,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, signer)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("pki: create root certificate: %w", err)
 	}
@@ -69,7 +83,26 @@ func CreateRoot(commonName string, years int) (*Root, []byte, ed25519.PrivateKey
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("pki: parse root certificate: %w", err)
 	}
-	return &Root{Cert: cert, Signer: private}, EncodeCertificate(cert), private, nil
+	return &Root{Cert: cert, Signer: signer}, EncodeCertificate(cert), signer, nil
+}
+
+func generateSigner(algorithm string) (crypto.Signer, any, error) {
+	switch strings.ToLower(strings.TrimSpace(algorithm)) {
+	case "", KeyAlgorithmECDSA:
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			return nil, nil, fmt.Errorf("pki: generate ecdsa key: %w", err)
+		}
+		return key, key.Public(), nil
+	case KeyAlgorithmEd25519:
+		_, key, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, nil, fmt.Errorf("pki: generate ed25519 key: %w", err)
+		}
+		return key, key.Public(), nil
+	default:
+		return nil, nil, fmt.Errorf("pki: unknown key algorithm %q (use %s or %s)", algorithm, KeyAlgorithmECDSA, KeyAlgorithmEd25519)
+	}
 }
 
 func LoadRoot(certPEM, keyPEM []byte, passphrase string) (*Root, error) {
@@ -80,24 +113,33 @@ func LoadRoot(certPEM, keyPEM []byte, passphrase string) (*Root, error) {
 	if !cert.IsCA {
 		return nil, errors.New("pki: this certificate is not a CA")
 	}
-	key, err := DecodePrivateKey(keyPEM, passphrase)
+	key, err := DecodeSigner(keyPEM, passphrase)
 	if err != nil {
 		return nil, err
 	}
-	public, ok := cert.PublicKey.(ed25519.PublicKey)
-	if !ok {
-		return nil, fmt.Errorf("pki: the root key must be ed25519, got %T", cert.PublicKey)
-	}
-	if !public.Equal(key.Public()) {
+	if !samePublicKey(cert.PublicKey, key.Public()) {
 		return nil, errors.New("pki: the root certificate and key do not match")
 	}
 	return &Root{Cert: cert, Signer: key}, nil
 }
 
+func samePublicKey(first, second any) bool {
+	left, err := x509.MarshalPKIXPublicKey(first)
+	if err != nil {
+		return false
+	}
+	right, err := x509.MarshalPKIXPublicKey(second)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(left, right)
+}
+
 type ServerOptions struct {
-	DNSNames []string
-	IPs      []net.IP
-	Years    int
+	DNSNames     []string
+	IPs          []net.IP
+	Years        int
+	KeyAlgorithm string
 }
 
 func (r *Root) IssueServer(options ServerOptions) (*Issued, error) {
@@ -109,10 +151,11 @@ func (r *Root) IssueServer(options ServerOptions) (*Issued, error) {
 		years = ServerYears
 	}
 
-	public, private, err := ed25519.GenerateKey(rand.Reader)
+	signer, public, err := generateSigner(options.KeyAlgorithm)
 	if err != nil {
-		return nil, fmt.Errorf("pki: generate leaf key: %w", err)
+		return nil, err
 	}
+
 	serial, err := randomSerial()
 	if err != nil {
 		return nil, err
@@ -124,7 +167,7 @@ func (r *Root) IssueServer(options ServerOptions) (*Issued, error) {
 		Subject:      pkix.Name{CommonName: firstCommonName(options), Organization: []string{"Alcea"}},
 		NotBefore:    now.Add(-time.Hour),
 		NotAfter:     now.AddDate(years, 0, 0),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames:     options.DNSNames,
 		IPAddresses:  options.IPs,
@@ -137,13 +180,13 @@ func (r *Root) IssueServer(options ServerOptions) (*Issued, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pki: parse server certificate: %w", err)
 	}
-	keyPEM, err := EncodePrivateKey(private, "")
+	keyPEM, err := EncodePrivateKey(signer, "")
 	if err != nil {
 		return nil, err
 	}
 	return &Issued{
 		Certificate: cert,
-		PrivateKey:  private,
+		PrivateKey:  signer,
 		CertPEM:     EncodeCertificate(cert),
 		KeyPEM:      keyPEM,
 	}, nil

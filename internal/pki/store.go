@@ -15,10 +15,11 @@ const (
 )
 
 type Options struct {
-	Dir        string
-	CommonName string
-	Passphrase string
-	Years      int
+	Dir          string
+	CommonName   string
+	Passphrase   string
+	Years        int
+	KeyAlgorithm string
 }
 
 func InitCA(options Options) (*Root, error) {
@@ -29,7 +30,7 @@ func InitCA(options Options) (*Root, error) {
 		return nil, errors.New("pki: the root key must be protected by a passphrase")
 	}
 
-	root, certPEM, key, err := CreateRoot(options.CommonName, options.Years)
+	root, certPEM, key, err := CreateRootWithAlgorithm(options.CommonName, options.Years, options.KeyAlgorithm)
 	if err != nil {
 		return nil, err
 	}

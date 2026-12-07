@@ -2,6 +2,9 @@ package pki
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/x509"
 	"errors"
 	"net"
@@ -11,6 +14,80 @@ import (
 )
 
 const testPassphrase = "короткий-тестовый-пароль"
+
+func rawKeyBytes(t *testing.T, signer crypto.Signer) []byte {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(signer)
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+	return der
+}
+
+func TestCreateRootKeyAlgorithms(t *testing.T) {
+	ecdsaRoot, _, ecdsaKey, err := CreateRootWithAlgorithm("Root", 10, "")
+	if err != nil {
+		t.Fatalf("CreateRootWithAlgorithm: %v", err)
+	}
+	if _, ok := ecdsaRoot.Cert.PublicKey.(*ecdsa.PublicKey); !ok {
+		t.Errorf("the default root key must be ecdsa (Firefox drops ed25519 chains), got %T", ecdsaRoot.Cert.PublicKey)
+	}
+	if _, ok := ecdsaKey.(*ecdsa.PrivateKey); !ok {
+		t.Errorf("the default root signer must be ecdsa, got %T", ecdsaKey)
+	}
+
+	legacyRoot, _, legacyKey, err := CreateRootWithAlgorithm("Root", 10, KeyAlgorithmEd25519)
+	if err != nil {
+		t.Fatalf("CreateRootWithAlgorithm(ed25519): %v", err)
+	}
+	if _, ok := legacyRoot.Cert.PublicKey.(ed25519.PublicKey); !ok {
+		t.Errorf("ed25519 must stay available on request, got %T", legacyRoot.Cert.PublicKey)
+	}
+
+	if _, _, _, err := CreateRootWithAlgorithm("Root", 10, "rsa-4096"); err == nil {
+		t.Error("an unknown key algorithm must be refused")
+	}
+	if legacyKey == nil {
+		t.Error("the legacy signer must be returned for callers that need it")
+	}
+}
+
+func TestChainWithoutEd25519WorksForEveryClient(t *testing.T) {
+	root, rootPEM, rootKey, err := CreateRootWithAlgorithm("AlceaMesh ECDSA Root", 10, KeyAlgorithmECDSA)
+	if err != nil {
+		t.Fatalf("CreateRoot: %v", err)
+	}
+
+	keyPEM, err := EncodePrivateKey(rootKey, testPassphrase)
+	if err != nil {
+		t.Fatalf("EncodePrivateKey: %v", err)
+	}
+	loaded, err := LoadRoot(rootPEM, keyPEM, testPassphrase)
+	if err != nil {
+		t.Fatalf("an ecdsa root must be loadable from disk: %v", err)
+	}
+
+	issued, err := loaded.IssueServer(ServerOptions{
+		DNSNames: []string{"mesh.alceacore.ru"},
+		IPs:      []net.IP{net.ParseIP("10.66.66.1")},
+	})
+	if err != nil {
+		t.Fatalf("IssueServer: %v", err)
+	}
+
+	if !strings.HasPrefix(issued.Certificate.SignatureAlgorithm.String(), "ECDSA") {
+		t.Errorf("the leaf must be signed with an ecdsa key, got %s", issued.Certificate.SignatureAlgorithm)
+	}
+	if _, ok := issued.Certificate.PublicKey.(*ecdsa.PublicKey); !ok {
+		t.Errorf("the leaf key must be ecdsa, got %T", issued.Certificate.PublicKey)
+	}
+	if _, err := ValidateServer(issued.CertPEM, VerifyOptions{Root: rootPEM, ServerName: "mesh.alceacore.ru"}); err != nil {
+		t.Fatalf("the chain must verify: %v", err)
+	}
+	if _, ok := root.Cert.PublicKey.(*ecdsa.PublicKey); !ok {
+		t.Error("the root key must be ecdsa as well")
+	}
+}
 
 func TestCreateRootAndLoad(t *testing.T) {
 	root, certPEM, key, err := CreateRoot("AlceaMesh Test Root", 10)
@@ -31,7 +108,7 @@ func TestCreateRootAndLoad(t *testing.T) {
 	if !strings.Contains(string(keyPEM), envelopeType) {
 		t.Errorf("an encrypted key must use the %q block", envelopeType)
 	}
-	if bytes.Contains(keyPEM, key.Seed()) {
+	if bytes.Contains(keyPEM, rawKeyBytes(t, key)) {
 		t.Error("the encrypted file must not contain the raw key")
 	}
 
@@ -101,6 +178,66 @@ func TestLeafCertificateValidatesAgainstTheRoot(t *testing.T) {
 	_ = other
 	if _, err := ValidateServer(issued.CertPEM, VerifyOptions{Root: otherPEM, ServerName: "mesh.alceacore.ru"}); err == nil {
 		t.Error("a certificate from another root must not validate")
+	}
+}
+
+func TestIssueServerKeyAlgorithms(t *testing.T) {
+	root, rootPEM, _, err := CreateRoot("AlceaMesh Test Root", 10)
+	if err != nil {
+		t.Fatalf("CreateRoot: %v", err)
+	}
+
+	cases := []struct {
+		name      string
+		algorithm string
+		wantECDSA bool
+		wantBits  int
+	}{
+		{"default is ecdsa", "", true, 256},
+		{"ecdsa explicitly", KeyAlgorithmECDSA, true, 256},
+		{"ed25519 on request", KeyAlgorithmEd25519, false, 0},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			issued, err := root.IssueServer(ServerOptions{
+				DNSNames:     []string{"mesh.alceacore.ru"},
+				KeyAlgorithm: test.algorithm,
+			})
+			if err != nil {
+				t.Fatalf("IssueServer: %v", err)
+			}
+
+			leaf, err := ValidateServer(issued.CertPEM, VerifyOptions{Root: rootPEM, ServerName: "mesh.alceacore.ru"})
+			if err != nil {
+				t.Fatalf("the leaf must chain to our root: %v", err)
+			}
+
+			if test.wantECDSA {
+				public, ok := leaf.PublicKey.(*ecdsa.PublicKey)
+				if !ok {
+					t.Fatalf("public key = %T, want ecdsa (browsers cannot use ed25519)", leaf.PublicKey)
+				}
+				if public.Curve.Params().BitSize != test.wantBits {
+					t.Errorf("curve = %d bits, want %d", public.Curve.Params().BitSize, test.wantBits)
+				}
+			} else if _, ok := leaf.PublicKey.(ed25519.PublicKey); !ok {
+				t.Errorf("public key = %T, want ed25519", leaf.PublicKey)
+			}
+
+			if leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
+				t.Error("the leaf must be usable for a TLS handshake (digitalSignature)")
+			}
+			if len(issued.KeyPEM) == 0 {
+				t.Error("a plain PEM key must be written for the service")
+			}
+		})
+	}
+
+	if _, err := root.IssueServer(ServerOptions{
+		DNSNames:     []string{"mesh.alceacore.ru"},
+		KeyAlgorithm: "rsa-4096",
+	}); err == nil {
+		t.Error("an unknown key algorithm must be refused")
 	}
 }
 

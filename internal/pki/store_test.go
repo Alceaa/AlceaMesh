@@ -33,7 +33,7 @@ func TestInitCAWritesProtectedFiles(t *testing.T) {
 	if !bytes.Contains(keyPEM, []byte(envelopeType)) {
 		t.Error("the root key must be stored in an encrypted envelope")
 	}
-	if bytes.Contains(keyPEM, root.Signer.Seed()) {
+	if bytes.Contains(keyPEM, rawKeyBytes(t, root.Signer)) {
 		t.Error("the root key file must not contain the raw key")
 	}
 	if runtime.GOOS != "windows" {
