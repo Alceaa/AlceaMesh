@@ -37,6 +37,9 @@ func TestPublicHandlerServesOnlyTheAllowedRoutes(t *testing.T) {
 		{http.MethodGet, "/v1/tokens"},
 		{http.MethodGet, "/v1/invites"},
 		{http.MethodPost, "/v1/claim"},
+		{http.MethodGet, "/admin"},
+		{http.MethodGet, "/v1/audit"},
+		{http.MethodGet, "/v1/network"},
 	}
 	for _, item := range closed {
 		request, err := http.NewRequest(item.method, public.URL+item.path, nil)

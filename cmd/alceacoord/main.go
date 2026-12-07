@@ -76,6 +76,7 @@ func cmdRun(args []string) error {
 	tlsKey := fs.String("tls-key", "", "TLS private key")
 	publicListen := fs.String("public-listen", "", "additional address for the public listener (registration, version, ping only)")
 	publicHTTP := fs.Bool("public-http", false, "serve the public listener over plain HTTP (use when a TLS proxy such as Caddy is in front)")
+	panelListen := fs.String("panel-listen", "", "address for the plain-HTTP admin panel (inside the mesh only, e.g. 10.66.66.1:8081)")
 	enrollRate := fs.Int("enroll-rate", 10, "registration attempts per minute per address (0 = unlimited)")
 	enrollBurst := fs.Int("enroll-burst", 5, "how many registration attempts may happen back to back")
 	auditLog := fs.String("audit-log", "", "file for security audit events (default: the service log)")
@@ -101,10 +102,12 @@ func cmdRun(args []string) error {
 		Registry:         registry,
 		AdminKey:         *adminKey,
 		Version:          buildversion.String(),
+		Pool:             *pool,
 		RequireSignature: !*legacyMode,
 		Nonces:           identity.NewNonceCache(identity.DefaultNonceTTL, identity.DefaultNonceLimit),
 		Limiter:          api.NewLimiter(*enrollRate, *enrollBurst, 0),
 		Audit:            audit.NewStdLogger(),
+		StartedAt:        time.Now(),
 	}
 	if *auditLog != "" {
 		logger, closer, err := audit.NewFile(*auditLog)
@@ -121,6 +124,7 @@ func cmdRun(args []string) error {
 	}
 
 	var publicServer *http.Server
+	var panelServer *http.Server
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -130,6 +134,9 @@ func cmdRun(args []string) error {
 		_ = httpServer.Close()
 		if publicServer != nil {
 			_ = publicServer.Close()
+		}
+		if panelServer != nil {
+			_ = panelServer.Close()
 		}
 	}()
 
@@ -173,6 +180,20 @@ func cmdRun(args []string) error {
 	}
 	log.Printf("alceacoord %s listening on %s (%s, db=%s, pool=%s, presence-ttl=%s)",
 		buildversion.String(), *listen, scheme, *dbPath, *pool, *presenceTTL)
+
+	if *panelListen != "" {
+		panelServer = &http.Server{
+			Addr:              *panelListen,
+			Handler:           server.PanelHandler(),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			log.Printf("alceacoord admin panel on %s — http, отдаёт страницу управления (только из сети, браузер владельца)", *panelListen)
+			if err := panelServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("panel listener stopped: %v", err)
+			}
+		}()
+	}
 
 	if *tlsCert != "" {
 		if err := httpServer.ListenAndServeTLS(*tlsCert, *tlsKey); err != nil && err != http.ErrServerClosed {

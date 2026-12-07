@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlceaMesh · управление сетью</title>
+<style>
+  :root {
+    --bg: #0d0f14; --surface: #151821; --inset: #090b10;
+    --border: #262a35; --border-muted: #1c2029;
+    --text: #ece7dc; --muted: #9a948a; --faint: #6f6a60;
+    --accent: #e2b053; --accent-hover: #c99a37; --on-accent: #241a06;
+    --success: #57c469; --danger: #f0655f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+    font: 15px/1.45 "Segoe UI", Manrope, system-ui, sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .muted { color: var(--muted); }
+  .faint { color: var(--faint); font-size: 13px; }
+  .mono { font-family: Consolas, "JetBrains Mono", monospace; font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px; margin-bottom: 16px;
+  }
+  .stats { display: flex; gap: 22px; flex-wrap: wrap; }
+  .stat b { display: block; font-size: 21px; }
+  .badge {
+    border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 13px;
+    color: var(--muted);
+  }
+  .badge.on { border-color: var(--success); color: var(--success); }
+  .badge.off { border-color: var(--danger); color: var(--danger); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tabs button {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 14px;
+  }
+  .tabs button.active { background: var(--surface); color: var(--text); border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border-muted); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  tr:last-child td { border-bottom: none; }
+  input, select {
+    background: var(--inset); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 8px 10px; font-size: 14px; min-width: 120px;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  button.act {
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px;
+  }
+  button.act:hover { border-color: var(--accent); }
+  button.act.danger { border-color: var(--danger); color: var(--danger); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover { background: var(--accent-hover); }
+  .msg { margin: 10px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); }
+  .msg.err { border-color: var(--danger); color: var(--danger); }
+  .msg.ok { border-color: var(--success); color: var(--success); }
+  .code { font-size: 18px; letter-spacing: 1px; color: var(--accent); }
+  .empty { padding: 18px; color: var(--faint); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row" style="margin-bottom:14px">
+    <div>
+      <h1>AlceaMesh · управление сетью</h1>
+      <div class="faint">Страница доступна только из сети Alcea</div>
+    </div>
+    <span class="spacer"></span>
+    <button class="act" id="refresh">Обновить</button>
+    <button class="act" id="forget">Забыть ключ</button>
+  </div>
+
+  <div id="gate" class="card" hidden>
+    <h2>Нужен ключ администратора</h2>
+    <p class="faint">Ключ хранится только в этом браузере и передаётся в заголовке запроса. Возьмите его из
+      <span class="mono">/etc/alceacoord.env</span> на сервере.</p>
+    <div class="row">
+      <input id="key" type="password" placeholder="ключ администратора" style="min-width:360px">
+      <button class="primary" id="save">Войти</button>
+    </div>
+  </div>
+
+  <div id="app" hidden>
+    <div class="card">
+      <div class="stats" id="stats"></div>
+      <div class="row" style="margin-top:12px">
+        <span class="badge" id="legacy"></span>
+        <span class="faint" id="meta"></span>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button data-tab="devices" class="active">Устройства</button>
+      <button data-tab="invites">Приглашения</button>
+      <button data-tab="audit">Журнал</button>
+    </div>
+
+    <div id="messages"></div>
+
+    <div class="card" id="tab-devices">
+      <div class="row" style="margin-bottom:10px">
+        <h2 style="margin:0">Устройства</h2>
+        <span class="spacer"></span>
+        <input id="invite-label" placeholder="метка для нового приглашения">
+        <button class="primary" id="create-invite">Выдать приглашение</button>
+      </div>
+      <table>
+        <thead><tr>
+          <th>Имя</th><th>Платформа</th><th>Адрес</th><th>Сеть</th><th>Обмен</th><th>Подпись</th><th></th>
+        </tr></thead>
+        <tbody id="devices"></tbody>
+      </table>
+      <div class="empty" id="devices-empty" hidden>Устройств пока нет</div>
+    </div>
+
+    <div class="card" id="tab-invites" hidden>
+      <h2>Приглашения</h2>
+      <div class="row" style="margin-bottom:12px">
+        <input id="l-label" placeholder="метка">
+        <input id="l-uses" type="number" min="1" value="1" style="min-width:90px" title="на сколько устройств">
+        <input id="l-ttl" type="number" min="0" value="168" style="min-width:110px" title="срок в часах">
+        <button class="primary" id="l-create">Создать</button>
+        <span class="faint">срок в часах (0 — бессрочно)</span>
+      </div>
+      <div id="issued" hidden class="msg ok">
+        Код приглашения: <span class="code mono" id="issued-code"></span>
+        <button class="act" id="copy-code">Скопировать</button>
+        <div class="faint">Показывается один раз. Передайте код человеку — он введёт его в приложении.</div>
+      </div>
+      <table>
+        <thead><tr><th>Метка</th><th>Состояние</th><th>Использовано</th><th>Истекает</th><th>ID</th><th></th></tr></thead>
+        <tbody id="invites"></tbody>
+      </table>
+      <div class="empty" id="invites-empty" hidden>Приглашений нет</div>
+    </div>
+
+    <div class="card" id="tab-audit" hidden>
+      <h2>Журнал</h2>
+      <table>
+        <thead><tr><th>Время</th><th>Событие</th><th>Результат</th><th>Причина</th><th>Устройство</th><th>Адрес</th></tr></thead>
+        <tbody id="audit"></tbody>
+      </table>
+      <div class="empty" id="audit-empty" hidden>Журнал пуст</div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const KEY = 'alceamesh.adminKey';
+const state = { summary: null, devices: [], invites: [], audit: [], tab: 'devices' };
+
+const el = (id) => document.getElementById(id);
+const key = () => localStorage.getItem(KEY) || '';
+
+function say(kind, text) {
+  const box = document.createElement('div');
+  box.className = 'msg ' + (kind === 'err' ? 'err' : 'ok');
+  box.textContent = text;
+  el('messages').prepend(box);
+  setTimeout(() => box.remove(), 8000);
+}
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: Object.assign({ Authorization: 'Bearer ' + key() },
+      body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (error) { data = null; }
+  if (response.status === 401) {
+    localStorage.removeItem(KEY);
+    showGate();
+    throw new Error('нужен ключ администратора');
+  }
+  if (!response.ok) {
+    throw new Error((data && (data.error || data.reason)) || ('ошибка ' + response.status));
+  }
+  return data;
+}
+
+function showGate() {
+  el('gate').hidden = false;
+  el('app').hidden = true;
+}
+
+function showApp() {
+  el('gate').hidden = true;
+  el('app').hidden = false;
+}
+
+async function load() {
+  if (!key()) { showGate(); return; }
+  showApp();
+  try {
+    state.summary = await api('GET', '/v1/network');
+    state.devices = (await api('GET', '/v1/devices')).devices || [];
+    state.invites = (await api('GET', '/v1/invites')).invitations || [];
+    state.audit = (await api('GET', '/v1/audit?limit=200')).entries || [];
+    render();
+  } catch (error) {
+    say('err', String(error.message || error));
+  }
+}
+
+function render() {
+  const summary = state.summary || {};
+  const cells = [
+    ['Устройств', summary.devices],
+    ['В сети', summary.online],
+    ['Готовы принимать', summary.available],
+    ['Ожидают привязки', summary.pending],
+    ['Приглашений', summary.invites],
+    ['Активных приглашений', summary.activeInvites],
+  ];
+  el('stats').innerHTML = cells.map((cell) =>
+    '<div class="stat"><b>' + (cell[1] || 0) + '</b><span class="faint">' + cell[0] + '</span></div>').join('');
+  el('legacy').className = 'badge ' + (summary.legacyMode ? 'off' : 'on');
+  el('legacy').textContent = summary.legacyMode ? 'Режим совместимости включён' : 'Только подписанные запросы';
+  el('meta').textContent = 'версия ' + (summary.version || '—') + ' · пул ' + (summary.pool || '—') +
+    ' · работает ' + humanTime(summary.uptimeSeconds || 0);
+
+  renderDevices();
+  renderInvites();
+  renderAudit();
+}
+
+function renderDevices() {
+  const body = el('devices');
+  body.innerHTML = '';
+  el('devices-empty').hidden = state.devices.length > 0;
+  for (const device of state.devices) {
+    const row = document.createElement('tr');
+    row.innerHTML =
+      '<td>' + esc(device.name || '—') + '</td>' +
+      '<td class="faint">' + esc(device.platform || '—') + '</td>' +
+      '<td class="mono">' + esc(device.mesh_ip || '—') + '</td>' +
+      '<td>' + badge(device.online, 'В сети', 'Не в сети') + '</td>' +
+      '<td>' + badge(device.available, 'Да', 'Нет') + '</td>' +
+      '<td>' + esc(signingText(device)) + '</td>';
+    const actions = document.createElement('td');
+    actions.className = 'row';
+    if (!revoked(device)) {
+      actions.appendChild(button('Отозвать', 'danger', () => revokeDevice(device)));
+    }
+    actions.appendChild(button('Удалить', 'danger', () => removeDevice(device)));
+    row.appendChild(actions);
+    body.appendChild(row);
+  }
+}
+
+function signingText(device) {
+  if (revoked(device)) return 'отозвано';
+  if (device.sign_public_key) return 'привязано';
+  return 'ожидает привязки';
+}
+
+function revoked(device) {
+  return Boolean(device.revoked_at) && !String(device.revoked_at).startsWith('0001');
+}
+
+function renderInvites() {
+  const body = el('invites');
+  body.innerHTML = '';
+  el('invites-empty').hidden = state.invites.length > 0;
+  for (const invitation of state.invites) {
+    const row = document.createElement('tr');
+    row.innerHTML =
+      '<td>' + esc(invitation.label || '—') + '</td>' +
+      '<td>' + esc(inviteState(invitation)) + '</td>' +
+      '<td class="faint">' + invitation.uses + ' / ' + invitation.max_uses + '</td>' +
+      '<td class="faint">' + esc(shortDate(invitation.expires_at)) + '</td>' +
+      '<td class="mono faint">' + esc(invitation.id) + '</td>';
+    const actions = document.createElement('td');
+    actions.className = 'row';
+    actions.appendChild(button('Отозвать', 'danger', () => revokeInvite(invitation)));
+    row.appendChild(actions);
+    body.appendChild(row);
+  }
+}
+
+function inviteState(invitation) {
+  if (Boolean(invitation.revoked_at) && !String(invitation.revoked_at).startsWith('0001')) return 'отозвано';
+  if (invitation.uses >= invitation.max_uses) return 'использовано';
+  const expires = Date.parse(invitation.expires_at);
+  if (!Number.isNaN(expires) && expires < Date.now()) return 'истекло';
+  return 'активно';
+}
+
+function renderAudit() {
+  const body = el('audit');
+  body.innerHTML = '';
+  el('audit-empty').hidden = state.audit.length > 0;
+  for (const entry of state.audit) {
+    const ok = entry.result === 'ok' || entry.result === 'created';
+    const row = document.createElement('tr');
+    row.innerHTML =
+      '<td class="faint mono">' + esc(clock(entry.at)) + '</td>' +
+      '<td>' + esc(entry.event) + '</td>' +
+      '<td>' + (ok ? '<span class="badge on">' + esc(entry.result) + '</span>' : '<span class="badge off">' + esc(entry.result) + '</span>') + '</td>' +
+      '<td class="faint">' + esc(entry.reason || '') + '</td>' +
+      '<td class="faint">' + esc(entry.deviceName || entry.deviceID || '') + '</td>' +
+      '<td class="faint mono">' + esc(entry.remote || '') + '</td>';
+    body.appendChild(row);
+  }
+}
+
+async function revokeDevice(device) {
+  if (!confirm('Отозвать устройство «' + (device.name || device.id) + '»? Оно потеряет доступ к сети.')) return;
+  try {
+    await api('POST', '/v1/devices/' + encodeURIComponent(device.id) + '/revoke');
+    say('ok', 'Устройство отозвано');
+    load();
+  } catch (error) { say('err', String(error.message || error)); }
+}
+
+async function removeDevice(device) {
+  if (!confirm('Удалить запись «' + (device.name || device.id) + '» совсем? Это необратимо.')) return;
+  try {
+    await api('DELETE', '/v1/devices/' + encodeURIComponent(device.id));
+    say('ok', 'Запись удалена');
+    load();
+  } catch (error) { say('err', String(error.message || error)); }
+}
+
+async function revokeInvite(invitation) {
+  if (!confirm('Отозвать приглашение «' + (invitation.label || invitation.id) + '»?')) return;
+  try {
+    await api('POST', '/v1/invites/' + encodeURIComponent(invitation.id) + '/revoke');
+    say('ok', 'Приглашение отозвано');
+    load();
+  } catch (error) { say('err', String(error.message || error)); }
+}
+
+async function createInvite(label, uses, ttlHours) {
+  try {
+    const result = await api('POST', '/v1/invites', {
+      label: label || '',
+      uses: Number(uses) || 1,
+      ttl_seconds: (Number(ttlHours) || 0) * 3600,
+    });
+    el('issued-code').textContent = result.code;
+    el('issued').hidden = false;
+    load();
+  } catch (error) { say('err', String(error.message || error)); }
+}
+
+function button(title, kind, handler) {
+  const node = document.createElement('button');
+  node.className = 'act' + (kind ? ' ' + kind : '');
+  node.textContent = title;
+  node.onclick = handler;
+  return node;
+}
+
+function badge(on, yes, no) {
+  return '<span class="badge ' + (on ? 'on' : 'off') + '">' + (on ? yes : no) + '</span>';
+}
+
+function esc(value) {
+  const symbols = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const text = String(value === undefined || value === null ? '' : value);
+  return text.replace(/[&<>"']/g, (symbol) => symbols[symbol]);
+}
+
+function clock(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('ru-RU');
+}
+
+function shortDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || date.getFullYear() < 2000) return 'бессрочно';
+  return date.toLocaleDateString('ru-RU') + ' ' +
+    date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+}
+
+function humanTime(seconds) {
+  if (seconds < 60) return seconds + ' с';
+  if (seconds < 3600) return Math.round(seconds / 60) + ' мин';
+  if (seconds < 86400) return Math.round(seconds / 3600) + ' ч';
+  return Math.round(seconds / 86400) + ' дн';
+}
+
+el('save').onclick = () => {
+  const value = el('key').value.trim();
+  if (!value) return;
+  localStorage.setItem(KEY, value);
+  el('key').value = '';
+  load();
+};
+el('key').onkeydown = (event) => { if (event.key === 'Enter') el('save').click(); };
+el('forget').onclick = () => { localStorage.removeItem(KEY); showGate(); };
+el('refresh').onclick = () => load();
+el('create-invite').onclick = () => createInvite(el('invite-label').value.trim(), 1, 168);
+el('l-create').onclick = () => createInvite(el('l-label').value.trim(), el('l-uses').value, el('l-ttl').value);
+el('copy-code').onclick = () => navigator.clipboard.writeText(el('issued-code').textContent);
+el('issued-code').onclick = () => navigator.clipboard.writeText(el('issued-code').textContent);
+
+for (const tab of document.querySelectorAll('.tabs button')) {
+  tab.onclick = () => {
+    state.tab = tab.dataset.tab;
+    for (const other of document.querySelectorAll('.tabs button')) {
+      other.classList.toggle('active', other === tab);
+    }
+    for (const name of ['devices', 'invites', 'audit']) {
+      el('tab-' + name).hidden = name !== state.tab;
+    }
+  };
+}
+
+load();
+setInterval(() => { if (key() && document.visibilityState === 'visible') load(); }, 10000);
+</script>
+</body>
+</html>

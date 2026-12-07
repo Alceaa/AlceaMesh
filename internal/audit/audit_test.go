@@ -100,6 +100,63 @@ func TestFileLoggerCreatesTheFolder(t *testing.T) {
 	}
 }
 
+func TestLoggerKeepsRecentEntries(t *testing.T) {
+	logger := New(&strings.Builder{})
+
+	logger.Log(Entry{Event: "first", Result: "ok"})
+	logger.Log(Entry{Event: "second", Result: "deny", Reason: "bad_signature"})
+	logger.Log(Entry{Event: "third", Result: "ok"})
+
+	recent := logger.Recent(2)
+	if len(recent) != 2 {
+		t.Fatalf("entries = %d, want 2", len(recent))
+	}
+	if recent[0].Event != "third" || recent[1].Event != "second" {
+		t.Errorf("the newest entry must come first, got %+v", recent)
+	}
+	if all := logger.Recent(0); len(all) != 3 {
+		t.Errorf("Recent(0) = %d entries, want all 3", len(all))
+	}
+	if none := logger.Recent(99); len(none) != 3 {
+		t.Errorf("asking for more than we have must return everything, got %d", len(none))
+	}
+}
+
+func TestLoggerHistoryLimit(t *testing.T) {
+	logger := New(&strings.Builder{})
+	logger.SetHistoryLimit(2)
+
+	for _, event := range []string{"one", "two", "three", "four"} {
+		logger.Log(Entry{Event: event, Result: "ok"})
+	}
+
+	recent := logger.Recent(10)
+	if len(recent) != 2 {
+		t.Fatalf("entries = %d, want the limit of 2", len(recent))
+	}
+	if recent[0].Event != "four" || recent[1].Event != "three" {
+		t.Errorf("history = %+v, want the last two events", recent)
+	}
+
+	logger.SetHistoryLimit(0)
+	if entries := logger.Recent(10); len(entries) != 0 {
+		t.Errorf("a zero limit must keep nothing, got %d entries", len(entries))
+	}
+	logger.Log(Entry{Event: "five", Result: "ok"})
+	if entries := logger.Recent(10); len(entries) != 0 {
+		t.Errorf("with history off nothing must be kept, got %d entries", len(entries))
+	}
+}
+
+func TestNilLoggerIsQuietForHistory(t *testing.T) {
+	var logger *Logger
+	logger.Log(Entry{Event: "test", Result: "ok"})
+	if entries := logger.Recent(5); entries != nil {
+		t.Errorf("a nil logger must report nothing, got %+v", entries)
+	}
+	logger.SetHistoryLimit(10)
+}
+
 func TestNilLoggerIsSafe(t *testing.T) {
 	var logger *Logger
 	logger.Log(Entry{Event: "enroll"})

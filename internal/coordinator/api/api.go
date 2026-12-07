@@ -20,12 +20,14 @@ type Server struct {
 	Registry *coordinator.Registry
 	AdminKey string
 	Version  string
+	Pool     string
 
 	RequireSignature bool
 	Nonces           *identity.NonceCache
 	Now              func() time.Time
 	Limiter          *Limiter
 	Audit            *audit.Logger
+	StartedAt        time.Time
 
 	claimStore *claimStore
 }
@@ -42,6 +44,9 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/ping", s.handlePing)
 	mux.HandleFunc("GET /v1/version", s.handleVersion)
+	mux.HandleFunc(adminPagePath, s.handleAdminPage)
+	mux.HandleFunc(auditPath, s.handleAudit)
+	mux.HandleFunc(networkPath, s.handleNetwork)
 	mux.HandleFunc("POST /v1/enroll", s.withRateLimit(s.handleEnroll))
 	mux.HandleFunc("POST /v1/claim/challenge", s.withRateLimit(s.handleClaimChallenge))
 	mux.HandleFunc("POST /v1/claim", s.withRateLimit(s.handleClaim))

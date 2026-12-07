@@ -13,6 +13,7 @@ ExecStart=/usr/local/bin/alceacoord run \
     --listen 10.66.66.1:7443 \
     --tls-cert /etc/alceamesh/ca/server.crt \
     --tls-key /etc/alceamesh/ca/server.key \
+    --panel-listen 10.66.66.1:8081 \
     --public-listen 127.0.0.1:8443 \
     --public-http \
     --db /var/lib/alceacoord/alceacoord.db \

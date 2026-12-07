@@ -23,14 +23,49 @@ type Entry struct {
 	Detail     string    `json:"detail,omitempty"`
 }
 
+const defaultHistory = 500
+
 type Logger struct {
-	mu  sync.Mutex
-	out io.Writer
-	now func() time.Time
+	mu      sync.Mutex
+	out     io.Writer
+	now     func() time.Time
+	history []Entry
+	limit   int
 }
 
 func New(out io.Writer) *Logger {
-	return &Logger{out: out, now: time.Now}
+	return &Logger{out: out, now: time.Now, limit: defaultHistory}
+}
+
+func (l *Logger) SetHistoryLimit(limit int) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if limit < 0 {
+		limit = 0
+	}
+	l.limit = limit
+	if len(l.history) > l.limit {
+		l.history = append([]Entry(nil), l.history[len(l.history)-l.limit:]...)
+	}
+}
+
+func (l *Logger) Recent(count int) []Entry {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if count <= 0 || count > len(l.history) {
+		count = len(l.history)
+	}
+	result := make([]Entry, 0, count)
+	for index := len(l.history) - 1; index >= 0 && len(result) < count; index-- {
+		result = append(result, l.history[index])
+	}
+	return result
 }
 
 func NewFile(path string) (*Logger, io.Closer, error) {
@@ -64,6 +99,12 @@ func (l *Logger) Log(entry Entry) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	_, _ = l.out.Write(append(data, '\n'))
+	if l.limit > 0 {
+		l.history = append(l.history, entry)
+		if len(l.history) > l.limit {
+			l.history = append([]Entry(nil), l.history[len(l.history)-l.limit:]...)
+		}
+	}
 }
 
 type standardWriter struct{}
