@@ -293,10 +293,11 @@ export default function HomeView({
                   placeholder="Введите полученный код"
                 />
               </div>
-              <div className="hint">
-                Код присылает владелец сети Alcea. Приложение само создаст ключи и соберёт конфигурацию — файл .conf
-                не нужен.
-              </div>
+              {running ? (
+                <div className="error">
+                  Туннель ещё поднят, хотя конфигурации нет. Отключите его — иначе в системе останутся маршруты.
+                </div>
+              ) : null}
             </div>
             <div className="card-foot">
               <button
@@ -306,6 +307,11 @@ export default function HomeView({
               >
                 {joining ? "Подключаюсь…" : "Подключиться по коду"}
               </button>
+              {running ? (
+                <button className="btn" disabled={pending || busy} onClick={() => void toggleConnection()}>
+                  Отключить
+                </button>
+              ) : null}
               <button className="btn" disabled={busy} onClick={() => void importConfig()}>
                 Импортировать .conf
               </button>

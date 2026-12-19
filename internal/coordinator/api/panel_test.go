@@ -69,7 +69,9 @@ func TestPanelShowsConfigsAndDeletesInvitations(t *testing.T) {
 		NetworkName:        "Alcea Private Network",
 		WireGuardInterface: "wg1",
 		Pool:               "10.0.0.0/24",
-		InterfacePeers:     func() ([]string, error) { return []string{"peer-key-1"}, nil },
+		Interfaces: func() ([]InterfaceInfo, error) {
+			return []InterfaceInfo{{Name: "wg1", PeerCount: 1, Keys: []string{"peer-key-1"}}}, nil
+		},
 	}).PanelHandler())
 	defer server.Close()
 

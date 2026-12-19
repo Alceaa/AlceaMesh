@@ -102,7 +102,6 @@
     <div class="tabs">
       <button data-tab="devices" class="active">Устройства</button>
       <button data-tab="invites">Приглашения</button>
-      <button data-tab="configs">Конфиги</button>
       <button data-tab="audit">Журнал</button>
     </div>
 
@@ -115,9 +114,10 @@
         <input id="invite-label" placeholder="метка для нового приглашения">
         <button class="primary" id="create-invite">Выдать приглашение</button>
       </div>
+      <div class="faint" id="devices-meta" style="margin-bottom:10px"></div>
       <table>
         <thead><tr>
-          <th>Имя</th><th>Платформа</th><th>Адрес</th><th>Сеть</th><th>Обмен</th><th>Подпись</th><th></th>
+          <th>Имя</th><th>Платформа</th><th>Адрес</th><th>Интерфейс</th><th>Обмен</th><th>Подпись</th><th></th>
         </tr></thead>
         <tbody id="devices"></tbody>
       </table>
@@ -143,20 +143,6 @@
         <tbody id="invites"></tbody>
       </table>
       <div class="empty" id="invites-empty" hidden>Приглашений нет</div>
-    </div>
-
-    <div class="card" id="tab-configs" hidden>
-      <h2>Конфиги</h2>
-      <div class="row" style="margin-bottom:12px">
-        <span class="faint" id="configs-meta"></span>
-      </div>
-      <table>
-        <thead><tr>
-          <th>Интерфейс</th><th>Имя</th><th>Текущий IP</th><th>Платформа</th><th>В интерфейсе</th><th>Состояние</th><th></th>
-        </tr></thead>
-        <tbody id="configs"></tbody>
-      </table>
-      <div class="empty" id="configs-empty" hidden>Конфигов нет</div>
     </div>
 
     <div class="card" id="tab-audit" hidden>
@@ -220,15 +206,16 @@ function showApp() {
 async function load() {
   if (!key()) { showGate(); return; }
   showApp();
-  try {
-    state.summary = await api('GET', '/v1/network');
-    state.devices = (await api('GET', '/v1/devices')).devices || [];
-    state.invites = (await api('GET', '/v1/invites')).invitations || [];
-    state.audit = (await api('GET', '/v1/audit?limit=200')).entries || [];
-    render();
-  } catch (error) {
-    say('err', String(error.message || error));
-  }
+  const failures = [];
+  const step = async (name, run) => {
+    try { await run(); } catch (error) { failures.push(name + ': ' + String(error.message || error)); }
+  };
+  await step('сводка', async () => { state.summary = await api('GET', '/v1/network'); });
+  await step('устройства', async () => { state.devices = (await api('GET', '/v1/devices')).devices || []; });
+  await step('приглашения', async () => { state.invites = (await api('GET', '/v1/invites')).invitations || []; });
+  await step('журнал', async () => { state.audit = (await api('GET', '/v1/audit?limit=200')).entries || []; });
+  render();
+  if (failures.length) say('err', failures.join('; '));
 }
 
 function render() {
@@ -248,41 +235,26 @@ function render() {
   el('meta').textContent = 'версия ' + (summary.version || '—') + ' · сеть ' + (summary.networkName || '—') +
     ' · пул ' + (summary.pool || '—') + ' · работает ' + humanTime(summary.uptimeSeconds || 0);
 
+  const interfaces = (summary.interfaces || []).map((item) => item.name + ' (' + item.peerCount + ')').join(', ');
+  el('devices-meta').textContent = 'сеть ' + (summary.networkName || '—') + ' · пул ' + (summary.pool || '—') +
+    (summary.interface ? ' · управляемый интерфейс ' + summary.interface : ' · интерфейс не управляется') +
+    (interfaces ? ' · в системе: ' + interfaces : '');
+
   renderDevices();
   renderInvites();
-  renderConfigs();
   renderAudit();
 }
 
-function renderConfigs() {
-  const summary = state.summary || {};
-  const configs = summary.configs || [];
-  el('configs-meta').textContent = 'сеть ' + (summary.networkName || '—') +
-    ' · интерфейс ' + (summary.interface || 'не управляется') + ' · пул ' + (summary.pool || '—');
-  const body = el('configs');
-  body.innerHTML = '';
-  el('configs-empty').hidden = configs.length > 0;
-  for (const config of configs) {
-    const row = document.createElement('tr');
-    row.innerHTML =
-      '<td class="mono">' + esc(config.interface || '—') + '</td>' +
-      '<td>' + esc(config.name || '—') + '</td>' +
-      '<td class="mono">' + esc(config.meshIp || '—') + '</td>' +
-      '<td class="faint">' + esc(config.platform || '—') + '</td>' +
-      '<td>' + (config.inInterface ? 'да' : '<span class="faint">нет</span>') + '</td>' +
-      '<td>' + esc(configState(config)) + '</td>';
-    const actions = document.createElement('td');
-    actions.className = 'row';
-    actions.appendChild(button('Удалить запись', 'danger', () => removeDevice({ id: config.deviceId, name: config.name })));
-    row.appendChild(actions);
-    body.appendChild(row);
-  }
+function configOf(device) {
+  const configs = (state.summary && state.summary.configs) || [];
+  return configs.find((item) => item.deviceId === device.id) || null;
 }
 
-function configState(config) {
-  if (config.revoked) return 'отозван';
-  if (config.online) return 'в сети';
-  return 'не в сети';
+function interfaceText(device) {
+  const config = configOf(device);
+  if (!config) return '—';
+  if (!config.interface) return 'нет в интерфейсе';
+  return config.interface + (config.inInterface ? '' : ' (нет пира)');
 }
 
 function renderDevices() {
@@ -295,6 +267,7 @@ function renderDevices() {
       '<td>' + esc(device.name || '—') + '</td>' +
       '<td class="faint">' + esc(device.platform || '—') + '</td>' +
       '<td class="mono">' + esc(device.mesh_ip || '—') + '</td>' +
+      '<td class="mono">' + esc(interfaceText(device)) + '</td>' +
       '<td>' + badge(device.online, 'В сети', 'Не в сети') + '</td>' +
       '<td>' + badge(device.available, 'Да', 'Нет') + '</td>' +
       '<td>' + esc(signingText(device)) + '</td>';
@@ -456,6 +429,28 @@ function humanTime(seconds) {
   return Math.round(seconds / 86400) + ' дн';
 }
 
+function copyText(text) {
+  const value = String(text || '').trim();
+  if (!value) return;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(value).then(
+      () => say('ok', 'Код скопирован'),
+      () => window.prompt('Скопируйте код', value));
+    return;
+  }
+  const area = document.createElement('textarea');
+  area.value = value;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '-1000px';
+  document.body.appendChild(area);
+  area.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
+  document.body.removeChild(area);
+  if (copied) { say('ok', 'Код скопирован'); } else { window.prompt('Скопируйте код', value); }
+}
+
 el('save').onclick = () => {
   const value = el('key').value.trim();
   if (!value) return;
@@ -468,8 +463,8 @@ el('forget').onclick = () => { localStorage.removeItem(KEY); showGate(); };
 el('refresh').onclick = () => load();
 el('create-invite').onclick = () => createInvite(el('invite-label').value.trim(), 1, 168);
 el('l-create').onclick = () => createInvite(el('l-label').value.trim(), el('l-uses').value, el('l-ttl').value);
-el('copy-code').onclick = () => navigator.clipboard.writeText(el('issued-code').textContent);
-el('issued-code').onclick = () => navigator.clipboard.writeText(el('issued-code').textContent);
+el('copy-code').onclick = () => copyText(el('issued-code').textContent);
+el('issued-code').onclick = () => copyText(el('issued-code').textContent);
 
 for (const tab of document.querySelectorAll('.tabs button')) {
   tab.onclick = () => {
@@ -477,7 +472,7 @@ for (const tab of document.querySelectorAll('.tabs button')) {
     for (const other of document.querySelectorAll('.tabs button')) {
       other.classList.toggle('active', other === tab);
     }
-    for (const name of ['devices', 'invites', 'configs', 'audit']) {
+    for (const name of ['devices', 'invites', 'audit']) {
       el('tab-' + name).hidden = name !== state.tab;
     }
   };

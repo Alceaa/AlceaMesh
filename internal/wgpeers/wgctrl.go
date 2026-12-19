@@ -63,6 +63,29 @@ func (g *WgCtrl) PublicKey() (string, error) {
 	return device.PublicKey.String(), nil
 }
 
+func ListInterfaces() ([]Interface, error) {
+	client, err := wgctrl.New()
+	if err != nil {
+		return nil, fmt.Errorf("wgpeers: cannot list interfaces (%w): нужны права администратора", err)
+	}
+	defer client.Close()
+
+	devices, err := client.Devices()
+	if err != nil {
+		return nil, fmt.Errorf("wgpeers: list interfaces: %w", err)
+	}
+	out := make([]Interface, 0, len(devices))
+	for _, device := range devices {
+		keys := make([]string, 0, len(device.Peers))
+		for _, peer := range device.Peers {
+			keys = append(keys, peer.PublicKey.String())
+		}
+		out = append(out, Interface{Name: device.Name, Peers: keys})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
 func (g *WgCtrl) device() (*wgtypes.Device, error) {
 	device, err := g.client.Device(g.iface)
 	if err != nil {

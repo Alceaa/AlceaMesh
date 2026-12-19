@@ -30,7 +30,7 @@ type Server struct {
 	WireGuardInterface       string
 	NetworkName              string
 
-	InterfacePeers func() ([]string, error)
+	Interfaces func() ([]InterfaceInfo, error)
 
 	RequireSignature bool
 	Nonces           *identity.NonceCache
@@ -42,6 +42,12 @@ type Server struct {
 	SyncPeers func()
 
 	claimStore *claimStore
+}
+
+type InterfaceInfo struct {
+	Name      string
+	PeerCount int
+	Keys      []string
 }
 
 func (s *Server) syncPeers() {

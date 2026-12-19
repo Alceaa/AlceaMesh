@@ -13,6 +13,11 @@ type Peer struct {
 	AllowedIPs   []string
 }
 
+type Interface struct {
+	Name  string
+	Peers []string
+}
+
 type Manager interface {
 	List() ([]Peer, error)
 	Add(peer Peer) error

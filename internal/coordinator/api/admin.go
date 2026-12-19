@@ -38,19 +38,25 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 type networkSummary struct {
-	Version       string          `json:"version"`
-	UptimeSeconds int64           `json:"uptimeSeconds"`
-	LegacyMode    bool            `json:"legacyMode"`
-	NetworkName   string          `json:"networkName"`
-	Interface     string          `json:"interface"`
-	Pool          string          `json:"pool"`
-	Devices       int             `json:"devices"`
-	Online        int             `json:"online"`
-	Available     int             `json:"available"`
-	Pending       int             `json:"pending"`
-	Invites       int             `json:"invites"`
-	ActiveInvites int             `json:"activeInvites"`
-	Configs       []networkConfig `json:"configs"`
+	Version       string             `json:"version"`
+	UptimeSeconds int64              `json:"uptimeSeconds"`
+	LegacyMode    bool               `json:"legacyMode"`
+	NetworkName   string             `json:"networkName"`
+	Interface     string             `json:"interface"`
+	Pool          string             `json:"pool"`
+	Devices       int                `json:"devices"`
+	Online        int                `json:"online"`
+	Available     int                `json:"available"`
+	Pending       int                `json:"pending"`
+	Invites       int                `json:"invites"`
+	ActiveInvites int                `json:"activeInvites"`
+	Configs       []networkConfig    `json:"configs"`
+	Interfaces    []interfaceSummary `json:"interfaces"`
+}
+
+type interfaceSummary struct {
+	Name      string `json:"name"`
+	PeerCount int    `json:"peerCount"`
 }
 
 type networkConfig struct {
@@ -80,14 +86,19 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 		summary.UptimeSeconds = int64(s.now().Sub(s.StartedAt).Seconds())
 	}
 
-	present := make(map[string]bool)
-	if s.InterfacePeers != nil {
-		if keys, err := s.InterfacePeers(); err == nil {
-			for _, key := range keys {
-				present[strings.ToLower(strings.TrimSpace(key))] = true
+	owner := make(map[string]string)
+	var interfaces []interfaceSummary
+	if s.Interfaces != nil {
+		if list, err := s.Interfaces(); err == nil {
+			for _, item := range list {
+				interfaces = append(interfaces, interfaceSummary{Name: item.Name, PeerCount: item.PeerCount})
+				for _, key := range item.Keys {
+					owner[strings.ToLower(strings.TrimSpace(key))] = item.Name
+				}
 			}
 		}
 	}
+	summary.Interfaces = interfaces
 
 	devices, err := s.Registry.Devices()
 	if err != nil {
@@ -105,8 +116,9 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 		if device.Attachable() {
 			summary.Pending++
 		}
+		key := strings.ToLower(strings.TrimSpace(device.PublicKey))
 		summary.Configs = append(summary.Configs, networkConfig{
-			Interface:   s.WireGuardInterface,
+			Interface:   owner[key],
 			Name:        device.Name,
 			DeviceID:    device.ID,
 			MeshIP:      device.MeshIP,
@@ -114,7 +126,7 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 			Online:      device.Online,
 			Available:   device.Available,
 			Revoked:     device.Revoked(),
-			InInterface: present[strings.ToLower(strings.TrimSpace(device.PublicKey))],
+			InInterface: owner[key] != "",
 		})
 	}
 

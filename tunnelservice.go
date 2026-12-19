@@ -150,20 +150,35 @@ func (s *TunnelService) Disconnect() error {
 	if err != nil {
 		return friendlyError(err, fallbackSettings)
 	}
+	return stopTunnel(stored)
+}
+
+func stopTunnel(stored *settings.Settings) error {
 	conn, err := dialDaemon()
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 
-	name := displayName(stored)
 	result, err := conn.Status()
 	if err != nil {
 		return friendlyError(err, fallbackService)
 	}
+
+	address := ""
+	if config, err := wgconf.Parse([]byte(stored.ConfigText)); err == nil {
+		address = config.PrimaryAddress()
+	}
+	name := displayName(stored)
 	for _, tunnel := range result.Tunnels {
-		if tunnel.Name == name && tunnel.Running {
-			return friendlyError(conn.TunnelDown(name), fallbackService)
+		if !tunnel.Running {
+			continue
+		}
+		if tunnel.Name != name && (address == "" || !carriesAddress(tunnel.Addresses, address)) {
+			continue
+		}
+		if err := conn.TunnelDown(tunnel.Name); err != nil {
+			return friendlyError(err, fallbackService)
 		}
 	}
 	return nil
@@ -197,6 +212,9 @@ func (s *TunnelService) Forget() error {
 	if err != nil {
 		return friendlyError(err, fallbackSettings)
 	}
+	if err := stopTunnel(stored); err != nil {
+		return err
+	}
 	stored.TunnelName = ""
 	stored.ConfigText = ""
 	return friendlyError(stored.Save(), fallbackSettings)
@@ -219,6 +237,9 @@ func saveConfig(name string, data []byte) (ConfigSummary, error) {
 	stored, err := settings.Load()
 	if err != nil {
 		return ConfigSummary{}, friendlyError(err, fallbackSettings)
+	}
+	if err := stopTunnel(stored); err != nil {
+		return ConfigSummary{}, err
 	}
 	stored.TunnelName = name
 	stored.ConfigText = string(config.Marshal())

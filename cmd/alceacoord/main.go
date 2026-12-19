@@ -222,16 +222,16 @@ func cmdRun(args []string) error {
 		server.WireGuardMTU = *wgMTU
 		server.WireGuardAllowedIPs = []string{strings.TrimSpace(*pool)}
 		server.WireGuardInterface = strings.TrimSpace(*wgInterface)
-		server.InterfacePeers = func() ([]string, error) {
-			peers, err := manager.List()
+		server.Interfaces = func() ([]api.InterfaceInfo, error) {
+			list, err := wgpeers.ListInterfaces()
 			if err != nil {
 				return nil, err
 			}
-			keys := make([]string, 0, len(peers))
-			for _, peer := range peers {
-				keys = append(keys, peer.PublicKey)
+			out := make([]api.InterfaceInfo, 0, len(list))
+			for _, item := range list {
+				out = append(out, api.InterfaceInfo{Name: item.Name, PeerCount: len(item.Peers), Keys: item.Peers})
 			}
-			return keys, nil
+			return out, nil
 		}
 		if server.WireGuardEndpoint == "" {
 			log.Println("warning: -wg-endpoint is not set — clients will not get a ready configuration on join")
