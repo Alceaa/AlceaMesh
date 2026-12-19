@@ -3,6 +3,7 @@ package api
 import (
 	_ "embed"
 	"net/http"
+	"strings"
 )
 
 const (
@@ -37,16 +38,31 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 type networkSummary struct {
-	Version       string `json:"version"`
-	UptimeSeconds int64  `json:"uptimeSeconds"`
-	LegacyMode    bool   `json:"legacyMode"`
-	Pool          string `json:"pool"`
-	Devices       int    `json:"devices"`
-	Online        int    `json:"online"`
-	Available     int    `json:"available"`
-	Pending       int    `json:"pending"`
-	Invites       int    `json:"invites"`
-	ActiveInvites int    `json:"activeInvites"`
+	Version       string          `json:"version"`
+	UptimeSeconds int64           `json:"uptimeSeconds"`
+	LegacyMode    bool            `json:"legacyMode"`
+	NetworkName   string          `json:"networkName"`
+	Interface     string          `json:"interface"`
+	Pool          string          `json:"pool"`
+	Devices       int             `json:"devices"`
+	Online        int             `json:"online"`
+	Available     int             `json:"available"`
+	Pending       int             `json:"pending"`
+	Invites       int             `json:"invites"`
+	ActiveInvites int             `json:"activeInvites"`
+	Configs       []networkConfig `json:"configs"`
+}
+
+type networkConfig struct {
+	Interface   string `json:"interface"`
+	Name        string `json:"name"`
+	DeviceID    string `json:"deviceId"`
+	MeshIP      string `json:"meshIp"`
+	Platform    string `json:"platform"`
+	Online      bool   `json:"online"`
+	Available   bool   `json:"available"`
+	Revoked     bool   `json:"revoked"`
+	InInterface bool   `json:"inInterface"`
 }
 
 func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
@@ -54,12 +70,23 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	summary := networkSummary{
-		Version:    s.Version,
-		LegacyMode: !s.RequireSignature,
-		Pool:       s.Pool,
+		Version:     s.Version,
+		LegacyMode:  !s.RequireSignature,
+		NetworkName: s.NetworkName,
+		Interface:   s.WireGuardInterface,
+		Pool:        s.Pool,
 	}
 	if !s.StartedAt.IsZero() {
 		summary.UptimeSeconds = int64(s.now().Sub(s.StartedAt).Seconds())
+	}
+
+	present := make(map[string]bool)
+	if s.InterfacePeers != nil {
+		if keys, err := s.InterfacePeers(); err == nil {
+			for _, key := range keys {
+				present[strings.ToLower(strings.TrimSpace(key))] = true
+			}
+		}
 	}
 
 	devices, err := s.Registry.Devices()
@@ -78,6 +105,17 @@ func (s *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 		if device.Attachable() {
 			summary.Pending++
 		}
+		summary.Configs = append(summary.Configs, networkConfig{
+			Interface:   s.WireGuardInterface,
+			Name:        device.Name,
+			DeviceID:    device.ID,
+			MeshIP:      device.MeshIP,
+			Platform:    device.Platform,
+			Online:      device.Online,
+			Available:   device.Available,
+			Revoked:     device.Revoked(),
+			InInterface: present[strings.ToLower(strings.TrimSpace(device.PublicKey))],
+		})
 	}
 
 	invites, err := s.Registry.Invites()

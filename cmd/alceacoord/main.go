@@ -86,6 +86,7 @@ func cmdRun(args []string) error {
 	wgDryRun := fs.Bool("wg-dry-run", false, "log the peer changes without applying them")
 	wgEndpoint := fs.String("wg-endpoint", "", "public host:port of this WireGuard interface, given to clients on join (e.g. vps.example:52829)")
 	wgMTU := fs.Int("wg-mtu", 1420, "MTU for the configs handed to clients")
+	networkName := fs.String("network-name", "Alcea Private Network", "network name shown to clients and in the admin panel")
 	enrollRate := fs.Int("enroll-rate", 10, "registration attempts per minute per address (0 = unlimited)")
 	enrollBurst := fs.Int("enroll-burst", 5, "how many registration attempts may happen back to back")
 	auditLog := fs.String("audit-log", "", "file for security audit events (default: the service log)")
@@ -112,6 +113,7 @@ func cmdRun(args []string) error {
 		AdminKey:         *adminKey,
 		Version:          buildversion.String(),
 		Pool:             *pool,
+		NetworkName:      strings.TrimSpace(*networkName),
 		RequireSignature: !*legacyMode,
 		Nonces:           identity.NewNonceCache(identity.DefaultNonceTTL, identity.DefaultNonceLimit),
 		Limiter:          api.NewLimiter(*enrollRate, *enrollBurst, 0),
@@ -219,6 +221,18 @@ func cmdRun(args []string) error {
 		server.WireGuardEndpoint = strings.TrimSpace(*wgEndpoint)
 		server.WireGuardMTU = *wgMTU
 		server.WireGuardAllowedIPs = []string{strings.TrimSpace(*pool)}
+		server.WireGuardInterface = strings.TrimSpace(*wgInterface)
+		server.InterfacePeers = func() ([]string, error) {
+			peers, err := manager.List()
+			if err != nil {
+				return nil, err
+			}
+			keys := make([]string, 0, len(peers))
+			for _, peer := range peers {
+				keys = append(keys, peer.PublicKey)
+			}
+			return keys, nil
+		}
 		if server.WireGuardEndpoint == "" {
 			log.Println("warning: -wg-endpoint is not set — clients will not get a ready configuration on join")
 		}

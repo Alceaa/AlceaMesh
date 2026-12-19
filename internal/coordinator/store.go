@@ -16,4 +16,5 @@ type Store interface {
 	GetInvitation(id string) (Invitation, bool, error)
 	GetInvitationByHash(hash string) (Invitation, bool, error)
 	ListInvitations() ([]Invitation, error)
+	DeleteInvitation(id string) error
 }

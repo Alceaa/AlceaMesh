@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"alceacore.ru/alceamesh/internal/audit"
@@ -85,6 +86,19 @@ func (s *Server) handleRevokeInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditRequest(r, audit.Entry{Event: "invite", Result: "revoked", InviteID: invitation.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"invitation": invitation})
+}
+
+func (s *Server) handleDeleteInvite(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if err := s.Registry.DeleteInvitation(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.auditRequest(r, audit.Entry{Event: "invite", Result: "deleted", InviteID: id})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {

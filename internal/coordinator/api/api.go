@@ -27,6 +27,10 @@ type Server struct {
 	WireGuardEndpoint        string
 	WireGuardMTU             int
 	WireGuardAllowedIPs      []string
+	WireGuardInterface       string
+	NetworkName              string
+
+	InterfacePeers func() ([]string, error)
 
 	RequireSignature bool
 	Nonces           *identity.NonceCache
@@ -67,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/invites", s.handleCreateInvite)
 	mux.HandleFunc("GET /v1/invites", s.handleListInvites)
 	mux.HandleFunc("POST /v1/invites/{id}/revoke", s.handleRevokeInvite)
+	mux.HandleFunc("DELETE /v1/invites/{id}", s.handleDeleteInvite)
 	mux.HandleFunc("POST /v1/devices/{id}/revoke", s.handleRevokeDevice)
 	mux.HandleFunc("POST /v1/heartbeat", s.withSignature(s.handleHeartbeat))
 	mux.HandleFunc("GET /v1/devices", s.withSignature(s.handleListDevices))

@@ -261,6 +261,11 @@ func (s *Store) ListInvitations() ([]coordinator.Invitation, error) {
 	return invitations, rows.Err()
 }
 
+func (s *Store) DeleteInvitation(id string) error {
+	_, err := s.db.Exec(`DELETE FROM invitations WHERE id = ?`, id)
+	return err
+}
+
 const (
 	selectDevice     = `SELECT id, secret, name, public_key, preshared_key, sign_public_key, mesh_ip, platform, available, enrolled_at, last_seen, revoked_at, legacy FROM devices`
 	selectToken      = `SELECT value, label, mesh_ip, created_at, expires_at, used_by FROM tokens`

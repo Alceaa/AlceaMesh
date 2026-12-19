@@ -102,6 +102,7 @@
     <div class="tabs">
       <button data-tab="devices" class="active">Устройства</button>
       <button data-tab="invites">Приглашения</button>
+      <button data-tab="configs">Конфиги</button>
       <button data-tab="audit">Журнал</button>
     </div>
 
@@ -142,6 +143,20 @@
         <tbody id="invites"></tbody>
       </table>
       <div class="empty" id="invites-empty" hidden>Приглашений нет</div>
+    </div>
+
+    <div class="card" id="tab-configs" hidden>
+      <h2>Конфиги</h2>
+      <div class="row" style="margin-bottom:12px">
+        <span class="faint" id="configs-meta"></span>
+      </div>
+      <table>
+        <thead><tr>
+          <th>Интерфейс</th><th>Имя</th><th>Текущий IP</th><th>Платформа</th><th>В интерфейсе</th><th>Состояние</th><th></th>
+        </tr></thead>
+        <tbody id="configs"></tbody>
+      </table>
+      <div class="empty" id="configs-empty" hidden>Конфигов нет</div>
     </div>
 
     <div class="card" id="tab-audit" hidden>
@@ -230,12 +245,44 @@ function render() {
     '<div class="stat"><b>' + (cell[1] || 0) + '</b><span class="faint">' + cell[0] + '</span></div>').join('');
   el('legacy').className = 'badge ' + (summary.legacyMode ? 'off' : 'on');
   el('legacy').textContent = summary.legacyMode ? 'Режим совместимости включён' : 'Только подписанные запросы';
-  el('meta').textContent = 'версия ' + (summary.version || '—') + ' · пул ' + (summary.pool || '—') +
-    ' · работает ' + humanTime(summary.uptimeSeconds || 0);
+  el('meta').textContent = 'версия ' + (summary.version || '—') + ' · сеть ' + (summary.networkName || '—') +
+    ' · пул ' + (summary.pool || '—') + ' · работает ' + humanTime(summary.uptimeSeconds || 0);
 
   renderDevices();
   renderInvites();
+  renderConfigs();
   renderAudit();
+}
+
+function renderConfigs() {
+  const summary = state.summary || {};
+  const configs = summary.configs || [];
+  el('configs-meta').textContent = 'сеть ' + (summary.networkName || '—') +
+    ' · интерфейс ' + (summary.interface || 'не управляется') + ' · пул ' + (summary.pool || '—');
+  const body = el('configs');
+  body.innerHTML = '';
+  el('configs-empty').hidden = configs.length > 0;
+  for (const config of configs) {
+    const row = document.createElement('tr');
+    row.innerHTML =
+      '<td class="mono">' + esc(config.interface || '—') + '</td>' +
+      '<td>' + esc(config.name || '—') + '</td>' +
+      '<td class="mono">' + esc(config.meshIp || '—') + '</td>' +
+      '<td class="faint">' + esc(config.platform || '—') + '</td>' +
+      '<td>' + (config.inInterface ? 'да' : '<span class="faint">нет</span>') + '</td>' +
+      '<td>' + esc(configState(config)) + '</td>';
+    const actions = document.createElement('td');
+    actions.className = 'row';
+    actions.appendChild(button('Удалить запись', 'danger', () => removeDevice({ id: config.deviceId, name: config.name })));
+    row.appendChild(actions);
+    body.appendChild(row);
+  }
+}
+
+function configState(config) {
+  if (config.revoked) return 'отозван';
+  if (config.online) return 'в сети';
+  return 'не в сети';
 }
 
 function renderDevices() {
@@ -286,7 +333,12 @@ function renderInvites() {
       '<td class="mono faint">' + esc(invitation.id) + '</td>';
     const actions = document.createElement('td');
     actions.className = 'row';
-    actions.appendChild(button('Отозвать', 'danger', () => revokeInvite(invitation)));
+    const state_ = inviteState(invitation);
+    if (state_ === 'активно') {
+      actions.appendChild(button('Отозвать', 'danger', () => revokeInvite(invitation)));
+    } else {
+      actions.appendChild(button('Удалить', 'danger', () => deleteInvite(invitation)));
+    }
     row.appendChild(actions);
     body.appendChild(row);
   }
@@ -341,6 +393,15 @@ async function revokeInvite(invitation) {
   try {
     await api('POST', '/v1/invites/' + encodeURIComponent(invitation.id) + '/revoke');
     say('ok', 'Приглашение отозвано');
+    load();
+  } catch (error) { say('err', String(error.message || error)); }
+}
+
+async function deleteInvite(invitation) {
+  if (!confirm('Удалить запись приглашения «' + (invitation.label || invitation.id) + '»? Это необратимо.')) return;
+  try {
+    await api('DELETE', '/v1/invites/' + encodeURIComponent(invitation.id));
+    say('ok', 'Запись приглашения удалена');
     load();
   } catch (error) { say('err', String(error.message || error)); }
 }
@@ -416,7 +477,7 @@ for (const tab of document.querySelectorAll('.tabs button')) {
     for (const other of document.querySelectorAll('.tabs button')) {
       other.classList.toggle('active', other === tab);
     }
-    for (const name of ['devices', 'invites', 'audit']) {
+    for (const name of ['devices', 'invites', 'configs', 'audit']) {
       el('tab-' + name).hidden = name !== state.tab;
     }
   };

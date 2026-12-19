@@ -219,6 +219,10 @@ func (r *Registry) RevokeInvite(id string) (*Invitation, error) {
 	return &invitation, nil
 }
 
+func (r *Registry) DeleteInvitation(id string) error {
+	return r.store.DeleteInvitation(strings.TrimSpace(id))
+}
+
 func (r *Registry) EnrollWithInvite(req InviteEnrollRequest) (*Device, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {

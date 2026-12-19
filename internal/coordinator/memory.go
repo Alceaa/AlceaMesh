@@ -149,3 +149,10 @@ func (s *MemoryStore) ListInvitations() ([]Invitation, error) {
 	})
 	return out, nil
 }
+
+func (s *MemoryStore) DeleteInvitation(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.invitations, id)
+	return nil
+}

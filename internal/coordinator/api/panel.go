@@ -17,6 +17,7 @@ func (s *Server) PanelHandler() http.Handler {
 	mux.HandleFunc("GET /v1/invites", s.handleListInvites)
 	mux.HandleFunc("POST /v1/invites", s.handleCreateInvite)
 	mux.HandleFunc("POST /v1/invites/{id}/revoke", s.handleRevokeInvite)
+	mux.HandleFunc("DELETE /v1/invites/{id}", s.handleDeleteInvite)
 	mux.HandleFunc("/", s.handlePanelUnknown)
 	return mux
 }
