@@ -50,7 +50,7 @@ func TestPeerSyncAddsAndRemovesOurPeersOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("peerScope: %v", err)
 	}
-	runPeerSync(manager, registry, scope, 0, false)
+	runPeerSync(manager, registry, scope, 0, false, nil)
 
 	peers := peerKeys(t, manager)
 	if len(peers) != 2 {
@@ -66,7 +66,7 @@ func TestPeerSyncAddsAndRemovesOurPeersOnly(t *testing.T) {
 	if _, err := registry.RevokeDevice(device.ID); err != nil {
 		t.Fatalf("RevokeDevice: %v", err)
 	}
-	runPeerSync(manager, registry, scope, 0, false)
+	runPeerSync(manager, registry, scope, 0, false, nil)
 
 	peers = peerKeys(t, manager)
 	if len(peers) != 1 {
@@ -89,15 +89,15 @@ func TestPeerSyncDryRunChangesNothing(t *testing.T) {
 		t.Fatalf("peerScope: %v", err)
 	}
 
-	runPeerSync(manager, registry, scope, 0, true)
+	runPeerSync(manager, registry, scope, 0, true, nil)
 	if peers := peerKeys(t, manager); len(peers) != 0 {
 		t.Errorf("a dry run must not add anything, got %v", peers)
 	}
-	runPeerSync(manager, registry, scope, 0, false)
+	runPeerSync(manager, registry, scope, 0, false, nil)
 	if peers := peerKeys(t, manager); len(peers) != 1 {
 		t.Errorf("the real run must add the peer, got %v", peers)
 	}
-	runPeerSync(manager, registry, scope, 0, false)
+	runPeerSync(manager, registry, scope, 0, false, nil)
 	if peers := peerKeys(t, manager); len(peers) != 1 {
 		t.Errorf("a repeated run must change nothing, got %v", peers)
 	}
@@ -119,5 +119,41 @@ func TestPeerScopeCoversOnlyOurPool(t *testing.T) {
 	}
 	if _, err := peerScope("не-подсеть"); err == nil {
 		t.Error("a broken pool must be rejected")
+	}
+}
+
+func TestPeerSyncReactsToWake(t *testing.T) {
+	registry := newPeerRegistry(t)
+	manager := wgpeers.NewMemory()
+	scope, err := peerScope("10.77.0.0/24")
+	if err != nil {
+		t.Fatalf("peerScope: %v", err)
+	}
+
+	wake := make(chan struct{}, 1)
+	runPeerSync(manager, registry, scope, 0, false, wake)
+
+	if peers := peerKeys(t, manager); len(peers) != 0 {
+		t.Fatalf("nothing is registered yet, got %v", peers)
+	}
+
+	if _, err := registry.Announce(coordinator.AnnounceRequest{PublicKey: "wg-key-wake", Name: "ПК", MeshIP: "10.77.0.7"}); err != nil {
+		t.Fatalf("Announce: %v", err)
+	}
+	wake <- struct{}{}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		peers := peerKeys(t, manager)
+		if len(peers) == 1 {
+			if peers["wg-key-wake"] != "10.77.0.7/32" {
+				t.Errorf("address = %q, want the mesh address as /32", peers["wg-key-wake"])
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the wake signal did not trigger a sync, peers = %v", peers)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

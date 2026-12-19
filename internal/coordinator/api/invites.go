@@ -97,6 +97,7 @@ func (s *Server) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditRequest(r, audit.Entry{Event: "device", Result: "revoked", DeviceID: device.ID, DeviceName: device.Name})
+	s.syncPeers()
 	writeJSON(w, http.StatusOK, map[string]any{"device": device})
 }
 
@@ -143,5 +144,6 @@ func (s *Server) handleInviteEnroll(w http.ResponseWriter, r *http.Request, req 
 		DeviceName: device.Name,
 		Detail:     "invite",
 	})
+	s.syncPeers()
 	writeJSON(w, http.StatusCreated, enrollResponse{Device: *device, Secret: device.Secret, WireGuard: s.wireGuardConfig(*device)})
 }

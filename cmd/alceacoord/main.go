@@ -82,7 +82,7 @@ func cmdRun(args []string) error {
 	panelListen := fs.String("panel-listen", "", "address for the plain-HTTP admin panel (inside the mesh only, e.g. 10.66.66.1:8081)")
 	wgInterface := fs.String("wg-interface", "", "WireGuard interface to manage peers on (empty = off, e.g. wg1)")
 	wgPort := fs.Int("wg-port", 0, "WireGuard listen port to enforce on that interface (0 = leave as it is)")
-	wgSync := fs.Duration("wg-sync", 60*time.Second, "how often to reconcile WireGuard peers (0 = only at startup)")
+	wgSync := fs.Duration("wg-sync", 60*time.Second, "how often to reconcile WireGuard peers (0 = only when devices change)")
 	wgDryRun := fs.Bool("wg-dry-run", false, "log the peer changes without applying them")
 	wgEndpoint := fs.String("wg-endpoint", "", "public host:port of this WireGuard interface, given to clients on join (e.g. vps.example:52829)")
 	wgMTU := fs.Int("wg-mtu", 1420, "MTU for the configs handed to clients")
@@ -230,7 +230,14 @@ func cmdRun(args []string) error {
 		if err != nil {
 			return err
 		}
-		runPeerSync(manager, registry, scope, *wgSync, *wgDryRun)
+		wake := make(chan struct{}, 1)
+		server.SyncPeers = func() {
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
+		}
+		runPeerSync(manager, registry, scope, *wgSync, *wgDryRun, wake)
 	}
 
 	if *tlsCert != "" {
@@ -260,7 +267,7 @@ func peerScope(pool string) (wgpeers.Scope, error) {
 	}, nil
 }
 
-func runPeerSync(manager wgpeers.Manager, registry *coordinator.Registry, scope wgpeers.Scope, every time.Duration, dryRun bool) {
+func runPeerSync(manager wgpeers.Manager, registry *coordinator.Registry, scope wgpeers.Scope, every time.Duration, dryRun bool, wake <-chan struct{}) {
 	sync := func() {
 		desired, err := registry.DevicePeers()
 		if err != nil {
@@ -285,11 +292,21 @@ func runPeerSync(manager wgpeers.Manager, registry *coordinator.Registry, scope 
 	}
 
 	sync()
-	if every <= 0 {
+	if every <= 0 && wake == nil {
 		return
 	}
 	go func() {
-		for range time.Tick(every) {
+		var tick <-chan time.Time
+		if every > 0 {
+			ticker := time.NewTicker(every)
+			defer ticker.Stop()
+			tick = ticker.C
+		}
+		for {
+			select {
+			case <-tick:
+			case <-wake:
+			}
 			sync()
 		}
 	}()

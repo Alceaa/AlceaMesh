@@ -35,7 +35,15 @@ type Server struct {
 	Audit            *audit.Logger
 	StartedAt        time.Time
 
+	SyncPeers func()
+
 	claimStore *claimStore
+}
+
+func (s *Server) syncPeers() {
+	if s != nil && s.SyncPeers != nil {
+		s.SyncPeers()
+	}
 }
 
 func (s *Server) auditRequest(r *http.Request, entry audit.Entry) {
@@ -175,6 +183,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, err)
 		return
 	}
+	s.syncPeers()
 	writeJSON(w, http.StatusCreated, enrollResponse{Device: *device, Secret: device.Secret, WireGuard: s.wireGuardConfig(*device)})
 }
 
@@ -225,6 +234,7 @@ func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.syncPeers()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
