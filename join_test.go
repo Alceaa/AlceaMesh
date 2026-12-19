@@ -160,3 +160,74 @@ func TestJoinKeepsOurKeysWhenThereIsNoNetworkSettings(t *testing.T) {
 		t.Errorf("the generated private key must be 32 bytes of base64: err=%v len=%d", err, len(encoded))
 	}
 }
+func TestJoinCanHandOutAFullTunnel(t *testing.T) {
+	registry := newTestRegistry(t)
+	_, code, err := registry.CreateInvite("", "", 1, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+
+	serverPrivate, err := wgconf.GeneratePrivateKey()
+	if err != nil {
+		t.Fatalf("GeneratePrivateKey: %v", err)
+	}
+	serverPublic, err := wgconf.PublicKeyFrom(serverPrivate)
+	if err != nil {
+		t.Fatalf("PublicKeyFrom: %v", err)
+	}
+
+	server := httptest.NewServer((&api.Server{
+		Registry:                 registry,
+		Version:                  "test",
+		Pool:                     "10.77.0.0/24",
+		WireGuardServerPublicKey: serverPublic,
+		WireGuardEndpoint:        "vps.example:52829",
+		WireGuardMTU:             1420,
+		WireGuardAllowedIPs:      []string{"0.0.0.0/0", "::/0"},
+		WireGuardDNS:             []string{"10.77.0.1"},
+	}).Handler())
+	defer server.Close()
+
+	client, err := coordclient.NewClient(coordclient.Options{
+		Endpoints: []coordclient.Endpoint{{Name: "test", BaseURL: server.URL}},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	key, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("identity.Generate: %v", err)
+	}
+
+	result, config, generated, err := joinWithInvite(client, &settings.Settings{}, key, code)
+	if err != nil {
+		t.Fatalf("joinWithInvite: %v", err)
+	}
+	if !generated || result.WireGuard == nil {
+		t.Fatal("the coordinator must hand out the network settings")
+	}
+	if err := applyWireGuard(config, result.WireGuard); err != nil {
+		t.Fatalf("applyWireGuard: %v", err)
+	}
+
+	if len(config.Peers) != 1 {
+		t.Fatalf("peers = %d", len(config.Peers))
+	}
+	if got := config.Peers[0].AllowedIPs; len(got) != 2 || got[0] != "0.0.0.0/0" {
+		t.Errorf("allowed ips = %v, want a full tunnel", got)
+	}
+	if len(config.Interface.DNS) != 1 || config.Interface.DNS[0] != "10.77.0.1" {
+		t.Errorf("dns = %v, want the resolver from the coordinator", config.Interface.DNS)
+	}
+
+	reparsed, err := wgconf.Parse(config.Marshal())
+	if err != nil {
+		t.Fatalf("the generated config must be readable back: %v", err)
+	}
+	if len(reparsed.Interface.DNS) != 1 {
+		t.Errorf("dns after a round trip = %v", reparsed.Interface.DNS)
+	}
+	if got := reparsed.Peers[0].AllowedIPs; len(got) != 2 {
+		t.Errorf("allowed ips after a round trip = %v", got)
+	}
+}

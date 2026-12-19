@@ -155,6 +155,7 @@ type WireGuardConfig struct {
 	PresharedKey    string   `json:"preshared_key,omitempty"`
 	MTU             int      `json:"mtu,omitempty"`
 	AllowedIPs      []string `json:"allowed_ips"`
+	DNS             []string `json:"dns,omitempty"`
 }
 
 type PresenceRequest struct {

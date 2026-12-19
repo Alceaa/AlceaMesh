@@ -27,6 +27,7 @@ type Server struct {
 	WireGuardEndpoint        string
 	WireGuardMTU             int
 	WireGuardAllowedIPs      []string
+	WireGuardDNS             []string
 	WireGuardInterface       string
 	NetworkName              string
 
@@ -137,6 +138,7 @@ type wireGuardConfig struct {
 	PresharedKey    string   `json:"preshared_key,omitempty"`
 	MTU             int      `json:"mtu,omitempty"`
 	AllowedIPs      []string `json:"allowed_ips"`
+	DNS             []string `json:"dns,omitempty"`
 }
 
 func (s *Server) wireGuardConfig(device coordinator.Device) *wireGuardConfig {
@@ -162,6 +164,7 @@ func (s *Server) wireGuardConfig(device coordinator.Device) *wireGuardConfig {
 		PresharedKey:    strings.TrimSpace(device.PresharedKey),
 		MTU:             s.WireGuardMTU,
 		AllowedIPs:      allowed,
+		DNS:             append([]string(nil), s.WireGuardDNS...),
 	}
 }
 

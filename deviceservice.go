@@ -290,7 +290,11 @@ func joinWithInvite(client *coordclient.Client, stored *settings.Settings, key *
 
 func applyWireGuard(config *wgconf.Config, source *coordclient.WireGuardConfig) error {
 	config.Interface.Address = []string{strings.TrimSpace(source.Address)}
-	config.Interface.DNS = nil
+	if len(source.DNS) > 0 {
+		config.Interface.DNS = append([]string(nil), source.DNS...)
+	} else {
+		config.Interface.DNS = nil
+	}
 	config.Interface.MTU = source.MTU
 	config.Peers = []wgconf.Peer{{
 		PublicKey:           strings.TrimSpace(source.ServerPublicKey),

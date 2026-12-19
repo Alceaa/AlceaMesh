@@ -87,6 +87,8 @@ func cmdRun(args []string) error {
 	wgEndpoint := fs.String("wg-endpoint", "", "public host:port of this WireGuard interface, given to clients on join (e.g. vps.example:52829)")
 	wgMTU := fs.Int("wg-mtu", 1420, "MTU for the configs handed to clients")
 	networkName := fs.String("network-name", "Alcea Private Network", "network name shown to clients and in the admin panel")
+	clientAllowed := fs.String("client-allowed-ips", "", "routes handed to clients, comma separated (empty = the pool only; use 0.0.0.0/0,::/0 for a full tunnel)")
+	clientDNS := fs.String("client-dns", "", "DNS servers handed to clients, comma separated (empty = none)")
 	enrollRate := fs.Int("enroll-rate", 10, "registration attempts per minute per address (0 = unlimited)")
 	enrollBurst := fs.Int("enroll-burst", 5, "how many registration attempts may happen back to back")
 	auditLog := fs.String("audit-log", "", "file for security audit events (default: the service log)")
@@ -221,6 +223,15 @@ func cmdRun(args []string) error {
 		server.WireGuardEndpoint = strings.TrimSpace(*wgEndpoint)
 		server.WireGuardMTU = *wgMTU
 		server.WireGuardAllowedIPs = []string{strings.TrimSpace(*pool)}
+		if custom := splitList(*clientAllowed); len(custom) > 0 {
+			server.WireGuardAllowedIPs = custom
+		}
+		server.WireGuardDNS = splitList(*clientDNS)
+		for _, route := range server.WireGuardAllowedIPs {
+			if route == "0.0.0.0/0" || route == "::/0" {
+				log.Println("warning: -client-allowed-ips sends all traffic through the tunnel — the hub needs NAT and forwarding (см. docs/coordinator.md §11)")
+			}
+		}
 		server.WireGuardInterface = strings.TrimSpace(*wgInterface)
 		server.Interfaces = func() ([]api.InterfaceInfo, error) {
 			list, err := wgpeers.ListInterfaces()
@@ -264,6 +275,16 @@ func cmdRun(args []string) error {
 		return err
 	}
 	return nil
+}
+
+func splitList(value string) []string {
+	var out []string
+	for _, item := range strings.Split(value, ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func peerScope(pool string) (wgpeers.Scope, error) {
