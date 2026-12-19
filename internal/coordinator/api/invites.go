@@ -143,5 +143,5 @@ func (s *Server) handleInviteEnroll(w http.ResponseWriter, r *http.Request, req 
 		DeviceName: device.Name,
 		Detail:     "invite",
 	})
-	writeJSON(w, http.StatusCreated, enrollResponse{Device: *device, Secret: device.Secret})
+	writeJSON(w, http.StatusCreated, enrollResponse{Device: *device, Secret: device.Secret, WireGuard: s.wireGuardConfig(*device)})
 }

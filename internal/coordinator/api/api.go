@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -21,6 +22,11 @@ type Server struct {
 	AdminKey string
 	Version  string
 	Pool     string
+
+	WireGuardServerPublicKey string
+	WireGuardEndpoint        string
+	WireGuardMTU             int
+	WireGuardAllowedIPs      []string
 
 	RequireSignature bool
 	Nonces           *identity.NonceCache
@@ -100,8 +106,44 @@ type enrollRequest struct {
 }
 
 type enrollResponse struct {
-	Device coordinator.Device `json:"device"`
-	Secret string             `json:"secret"`
+	Device    coordinator.Device `json:"device"`
+	Secret    string             `json:"secret"`
+	WireGuard *wireGuardConfig   `json:"wireguard,omitempty"`
+}
+
+type wireGuardConfig struct {
+	Address         string   `json:"address"`
+	ServerPublicKey string   `json:"server_public_key"`
+	Endpoint        string   `json:"endpoint"`
+	PresharedKey    string   `json:"preshared_key,omitempty"`
+	MTU             int      `json:"mtu,omitempty"`
+	AllowedIPs      []string `json:"allowed_ips"`
+}
+
+func (s *Server) wireGuardConfig(device coordinator.Device) *wireGuardConfig {
+	meshIP := strings.TrimSpace(device.MeshIP)
+	if s == nil || s.WireGuardEndpoint == "" || s.WireGuardServerPublicKey == "" || meshIP == "" {
+		return nil
+	}
+	address := meshIP
+	if addr, err := netip.ParseAddr(meshIP); err == nil {
+		address = netip.PrefixFrom(addr, addr.BitLen()).String()
+	}
+	allowed := append([]string(nil), s.WireGuardAllowedIPs...)
+	if len(allowed) == 0 && strings.TrimSpace(s.Pool) != "" {
+		allowed = []string{strings.TrimSpace(s.Pool)}
+	}
+	if len(allowed) == 0 {
+		return nil
+	}
+	return &wireGuardConfig{
+		Address:         address,
+		ServerPublicKey: s.WireGuardServerPublicKey,
+		Endpoint:        s.WireGuardEndpoint,
+		PresharedKey:    strings.TrimSpace(device.PresharedKey),
+		MTU:             s.WireGuardMTU,
+		AllowedIPs:      allowed,
+	}
 }
 
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +175,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, enrollResponse{Device: *device, Secret: device.Secret})
+	writeJSON(w, http.StatusCreated, enrollResponse{Device: *device, Secret: device.Secret, WireGuard: s.wireGuardConfig(*device)})
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {

@@ -84,6 +84,8 @@ func cmdRun(args []string) error {
 	wgPort := fs.Int("wg-port", 0, "WireGuard listen port to enforce on that interface (0 = leave as it is)")
 	wgSync := fs.Duration("wg-sync", 60*time.Second, "how often to reconcile WireGuard peers (0 = only at startup)")
 	wgDryRun := fs.Bool("wg-dry-run", false, "log the peer changes without applying them")
+	wgEndpoint := fs.String("wg-endpoint", "", "public host:port of this WireGuard interface, given to clients on join (e.g. vps.example:52829)")
+	wgMTU := fs.Int("wg-mtu", 1420, "MTU for the configs handed to clients")
 	enrollRate := fs.Int("enroll-rate", 10, "registration attempts per minute per address (0 = unlimited)")
 	enrollBurst := fs.Int("enroll-burst", 5, "how many registration attempts may happen back to back")
 	auditLog := fs.String("audit-log", "", "file for security audit events (default: the service log)")
@@ -208,6 +210,21 @@ func cmdRun(args []string) error {
 			return err
 		}
 		defer manager.Close()
+
+		publicKey, err := manager.PublicKey()
+		if err != nil {
+			return err
+		}
+		server.WireGuardServerPublicKey = publicKey
+		server.WireGuardEndpoint = strings.TrimSpace(*wgEndpoint)
+		server.WireGuardMTU = *wgMTU
+		server.WireGuardAllowedIPs = []string{strings.TrimSpace(*pool)}
+		if server.WireGuardEndpoint == "" {
+			log.Println("warning: -wg-endpoint is not set — clients will not get a ready configuration on join")
+		}
+		if *wgDryRun {
+			log.Println("warning: -wg-dry-run is on — peer changes are only reported, not applied")
+		}
 
 		scope, err := peerScope(*pool)
 		if err != nil {

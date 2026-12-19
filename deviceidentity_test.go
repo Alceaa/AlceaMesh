@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,9 +226,15 @@ func TestJoinWithInvite(t *testing.T) {
 		t.Fatalf("identity.Generate: %v", err)
 	}
 
-	result, err := joinWithInvite(client, stored, key, code)
+	result, config, generated, err := joinWithInvite(client, stored, key, code)
 	if err != nil {
 		t.Fatalf("joinWithInvite: %v", err)
+	}
+	if generated {
+		t.Error("an imported config must be used as it is")
+	}
+	if config == nil || config.Interface.PrivateKey == "" {
+		t.Error("the parsed config must be returned")
 	}
 	if result.Device.ID == "" || result.Secret == "" {
 		t.Fatalf("enrollment result = %+v", result)
@@ -247,11 +254,23 @@ func TestJoinWithInvite(t *testing.T) {
 		t.Errorf("the registered device must carry a signing key and not be legacy: %+v", device)
 	}
 
-	if _, err := joinWithInvite(client, stored, key, code); err == nil {
+	if _, _, _, err := joinWithInvite(client, stored, key, code); err == nil {
 		t.Error("reusing the invitation must fail")
 	}
-	if _, err := joinWithInvite(client, &settings.Settings{}, key, code); err == nil {
-		t.Error("joining without a config must fail")
+
+	_, freshCode, err := registry.CreateInvite("", "", 1, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+	_, built, generated, err := joinWithInvite(client, &settings.Settings{}, key, freshCode)
+	if err != nil {
+		t.Fatalf("joining without a config must work: %v", err)
+	}
+	if !generated {
+		t.Error("the app must generate its own keys when there is no config yet")
+	}
+	if built == nil || strings.TrimSpace(built.Interface.PrivateKey) == "" {
+		t.Error("the generated config must carry a fresh private key")
 	}
 }
 

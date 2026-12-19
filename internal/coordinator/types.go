@@ -12,6 +12,7 @@ type Device struct {
 	Secret        string    `json:"-"`
 	Name          string    `json:"name"`
 	PublicKey     string    `json:"public_key,omitempty"`
+	PresharedKey  string    `json:"-"`
 	SignPublicKey string    `json:"sign_public_key,omitempty"`
 	MeshIP        string    `json:"mesh_ip,omitempty"`
 	Platform      string    `json:"platform,omitempty"`

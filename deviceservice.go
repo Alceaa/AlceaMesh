@@ -16,6 +16,8 @@ import (
 
 const coordinatorBaseURL = "https://mesh.alceacore.ru"
 
+const generatedTunnelName = "AlceaMesh"
+
 type DeviceService struct{}
 
 func NewDeviceService() *DeviceService {
@@ -230,9 +232,20 @@ func (s *DeviceService) JoinWithInvite(code string) (string, error) {
 		return "", friendlyError(err, fallbackNetwork)
 	}
 
-	result, err := joinWithInvite(client, stored, key, invite)
+	result, config, generated, err := joinWithInvite(client, stored, key, invite)
 	if err != nil {
 		return "", friendlyError(err, fallbackNetwork)
+	}
+
+	if generated {
+		if result.WireGuard == nil {
+			return "", errors.New("Сервер не выдал настройки сети. Попросите у владельца сети новый код приглашения.")
+		}
+		if err := applyWireGuard(config, result.WireGuard); err != nil {
+			return "", err
+		}
+		stored.ConfigText = string(config.Marshal())
+		stored.TunnelName = generatedTunnelName
 	}
 
 	stored.DeviceID = result.Device.ID
@@ -241,15 +254,53 @@ func (s *DeviceService) JoinWithInvite(code string) (string, error) {
 	if err := stored.Save(); err != nil {
 		return "", friendlyError(err, fallbackSettings)
 	}
-	return "Устройство подключено к сети: " + result.Device.Name + " · " + result.Device.MeshIP, nil
+
+	message := "Устройство подключено к сети: " + result.Device.Name + " · " + result.Device.MeshIP
+	if generated {
+		message += ". Конфигурация получена — нажмите «Подключить»"
+	}
+	return message, nil
 }
 
-func joinWithInvite(client *coordclient.Client, stored *settings.Settings, key *identity.Key, code string) (*coordclient.EnrollResult, error) {
-	_, _, publicKey, err := wireGuardKeys(stored)
+func joinWithInvite(client *coordclient.Client, stored *settings.Settings, key *identity.Key, code string) (*coordclient.EnrollResult, *wgconf.Config, bool, error) {
+	generated := false
+	config, err := wgconf.Parse([]byte(stored.ConfigText))
 	if err != nil {
-		return nil, errors.New("сначала импортируйте конфигурацию WireGuard — без неё подключаться нечем")
+		private, keyErr := wgconf.GeneratePrivateKey()
+		if keyErr != nil {
+			return nil, nil, false, keyErr
+		}
+		config = &wgconf.Config{}
+		config.Interface.PrivateKey = private
+		generated = true
 	}
-	return client.EnrollWithInvite(code, identityOf(stored).Name, runtime.GOOS, publicKey, key.PublicKey(), key)
+
+	publicKey, err := config.PublicKey()
+	if err != nil {
+		return nil, nil, false, err
+	}
+	result, err := client.EnrollWithInvite(code, identityOf(stored).Name, runtime.GOOS, publicKey, key.PublicKey(), key)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return result, config, generated, nil
+}
+
+func applyWireGuard(config *wgconf.Config, source *coordclient.WireGuardConfig) error {
+	config.Interface.Address = []string{strings.TrimSpace(source.Address)}
+	config.Interface.DNS = nil
+	config.Interface.MTU = source.MTU
+	config.Peers = []wgconf.Peer{{
+		PublicKey:           strings.TrimSpace(source.ServerPublicKey),
+		PresharedKey:        strings.TrimSpace(source.PresharedKey),
+		AllowedIPs:          source.AllowedIPs,
+		Endpoint:            strings.TrimSpace(source.Endpoint),
+		PersistentKeepalive: 25,
+	}}
+	if err := config.Validate(); err != nil {
+		return errors.New("Сервер выдал настройки, которые приложение не поняло. Обратитесь к владельцу сети.")
+	}
+	return nil
 }
 
 func identityOf(stored *settings.Settings) Identity {

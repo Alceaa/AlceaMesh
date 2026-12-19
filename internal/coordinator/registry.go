@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -260,6 +261,13 @@ func (r *Registry) EnrollWithInvite(req InviteEnrollRequest) (*Device, error) {
 		existing.Platform = strings.TrimSpace(req.Platform)
 		existing.Legacy = false
 		existing.LastSeen = now
+		if strings.TrimSpace(existing.PresharedKey) == "" {
+			psk, err := randomKey()
+			if err != nil {
+				return nil, err
+			}
+			existing.PresharedKey = psk
+		}
 		if pinned := strings.TrimSpace(invitation.MeshIP); pinned != "" {
 			existing.MeshIP = pinned
 		}
@@ -285,12 +293,17 @@ func (r *Registry) EnrollWithInvite(req InviteEnrollRequest) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
+	psk, err := randomKey()
+	if err != nil {
+		return nil, err
+	}
 
 	device := Device{
 		ID:            id,
 		Secret:        secret,
 		Name:          name,
 		PublicKey:     strings.TrimSpace(req.PublicKey),
+		PresharedKey:  psk,
 		SignPublicKey: signKey,
 		MeshIP:        meshIP,
 		Platform:      strings.TrimSpace(req.Platform),
@@ -435,8 +448,9 @@ func (r *Registry) DevicePeers() ([]wgpeers.Peer, error) {
 			continue
 		}
 		peers = append(peers, wgpeers.Peer{
-			PublicKey:  key,
-			AllowedIPs: []string{netip.PrefixFrom(addr, addr.BitLen()).String()},
+			PublicKey:    key,
+			PresharedKey: strings.TrimSpace(device.PresharedKey),
+			AllowedIPs:   []string{netip.PrefixFrom(addr, addr.BitLen()).String()},
 		})
 	}
 	return peers, nil
@@ -679,6 +693,14 @@ func (r *Registry) ipInUse(meshIP, exceptID string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func randomKey() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("random key: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
 }
 
 func randomHex(n int) (string, error) {

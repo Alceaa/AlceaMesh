@@ -143,8 +143,18 @@ func (c *Client) authHeader() string {
 }
 
 type EnrollResult struct {
-	Device coordinator.Device `json:"device"`
-	Secret string             `json:"secret"`
+	Device    coordinator.Device `json:"device"`
+	Secret    string             `json:"secret"`
+	WireGuard *WireGuardConfig   `json:"wireguard,omitempty"`
+}
+
+type WireGuardConfig struct {
+	Address         string   `json:"address"`
+	ServerPublicKey string   `json:"server_public_key"`
+	Endpoint        string   `json:"endpoint"`
+	PresharedKey    string   `json:"preshared_key,omitempty"`
+	MTU             int      `json:"mtu,omitempty"`
+	AllowedIPs      []string `json:"allowed_ips"`
 }
 
 type PresenceRequest struct {

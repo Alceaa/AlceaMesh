@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS devices (
 	secret          TEXT NOT NULL,
 	name            TEXT NOT NULL,
 	public_key      TEXT NOT NULL DEFAULT '',
+	preshared_key   TEXT NOT NULL DEFAULT '',
 	sign_public_key TEXT NOT NULL DEFAULT '',
 	mesh_ip         TEXT NOT NULL DEFAULT '',
 	platform        TEXT NOT NULL DEFAULT '',
@@ -86,6 +87,7 @@ func Open(path string) (*Store, error) {
 		`ALTER TABLE devices ADD COLUMN sign_public_key TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE devices ADD COLUMN revoked_at TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE devices ADD COLUMN legacy INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE devices ADD COLUMN preshared_key TEXT NOT NULL DEFAULT ''`,
 	} {
 		_, _ = db.Exec(statement)
 	}
@@ -99,12 +101,13 @@ func (s *Store) Close() error {
 
 func (s *Store) PutDevice(device coordinator.Device) error {
 	_, err := s.db.Exec(`
-		INSERT INTO devices (id, secret, name, public_key, sign_public_key, mesh_ip, platform, available, enrolled_at, last_seen, revoked_at, legacy)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO devices (id, secret, name, public_key, preshared_key, sign_public_key, mesh_ip, platform, available, enrolled_at, last_seen, revoked_at, legacy)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			secret          = excluded.secret,
 			name            = excluded.name,
 			public_key      = excluded.public_key,
+			preshared_key   = excluded.preshared_key,
 			sign_public_key = excluded.sign_public_key,
 			mesh_ip         = excluded.mesh_ip,
 			platform        = excluded.platform,
@@ -113,7 +116,7 @@ func (s *Store) PutDevice(device coordinator.Device) error {
 			last_seen       = excluded.last_seen,
 			revoked_at      = excluded.revoked_at,
 			legacy          = excluded.legacy`,
-		device.ID, device.Secret, device.Name, device.PublicKey, device.SignPublicKey,
+		device.ID, device.Secret, device.Name, device.PublicKey, device.PresharedKey, device.SignPublicKey,
 		device.MeshIP, device.Platform, boolToInt(device.Available),
 		formatTime(device.EnrolledAt), formatTime(device.LastSeen),
 		formatTime(device.RevokedAt), boolToInt(device.Legacy))
@@ -259,7 +262,7 @@ func (s *Store) ListInvitations() ([]coordinator.Invitation, error) {
 }
 
 const (
-	selectDevice     = `SELECT id, secret, name, public_key, sign_public_key, mesh_ip, platform, available, enrolled_at, last_seen, revoked_at, legacy FROM devices`
+	selectDevice     = `SELECT id, secret, name, public_key, preshared_key, sign_public_key, mesh_ip, platform, available, enrolled_at, last_seen, revoked_at, legacy FROM devices`
 	selectToken      = `SELECT value, label, mesh_ip, created_at, expires_at, used_by FROM tokens`
 	selectInvitation = `SELECT id, code_hash, label, mesh_ip, max_uses, uses, created_at, expires_at, revoked_at FROM invitations`
 )
@@ -277,7 +280,7 @@ func scanDevice(sc scanner) (coordinator.Device, bool, error) {
 		lastSeen   string
 		revokedAt  string
 	)
-	err := sc.Scan(&device.ID, &device.Secret, &device.Name, &device.PublicKey, &device.SignPublicKey,
+	err := sc.Scan(&device.ID, &device.Secret, &device.Name, &device.PublicKey, &device.PresharedKey, &device.SignPublicKey,
 		&device.MeshIP, &device.Platform, &available, &enrolledAt, &lastSeen, &revokedAt, &legacy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return coordinator.Device{}, false, nil

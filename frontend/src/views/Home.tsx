@@ -248,10 +248,13 @@ export default function HomeView({
           </Card>
         ) : (
           <Card>
-            <div className="empty">Импортируйте конфигурацию, чтобы войти в сеть Alcea.</div>
+            <div className="empty">
+              Импортируйте .conf или получите конфигурацию по коду приглашения в «Настройках» — тогда сеть Alcea
+              откроется.
+            </div>
             <div className="card-foot">
               <button className="btn btn-primary" onClick={onGoSettings}>
-                Импортировать конфигурацию
+                Открыть настройки
               </button>
             </div>
           </Card>

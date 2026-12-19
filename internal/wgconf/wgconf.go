@@ -3,6 +3,7 @@ package wgconf
 import (
 	"bytes"
 	"crypto/ecdh"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -391,12 +392,34 @@ func (c *Config) ToUAPI() (string, error) {
 	return b.String(), nil
 }
 
-func (c *Config) PublicKey() (string, error) {
-	private, err := c.PrivateKey()
-	if err != nil {
-		return "", err
+func GeneratePrivateKey() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generate key: %w", err)
 	}
-	return base64.StdEncoding.EncodeToString(private.PublicKey().Bytes()), nil
+	raw[0] &= 248
+	raw[31] &= 127
+	raw[31] |= 64
+	return base64.StdEncoding.EncodeToString(raw), nil
+}
+
+func PublicKeyFrom(privateKey string) (string, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(privateKey))
+	if err != nil {
+		return "", fmt.Errorf("invalid base64 private key: %w", err)
+	}
+	if len(raw) != 32 {
+		return "", fmt.Errorf("private key must be 32 bytes, got %d", len(raw))
+	}
+	key, err := ecdh.X25519().NewPrivateKey(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid private key: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()), nil
+}
+
+func (c *Config) PublicKey() (string, error) {
+	return PublicKeyFrom(c.Interface.PrivateKey)
 }
 
 func (c *Config) PrivateKey() (*ecdh.PrivateKey, error) {

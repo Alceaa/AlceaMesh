@@ -52,6 +52,17 @@ func (g *WgCtrl) Interface() string {
 	return g.iface
 }
 
+func (g *WgCtrl) PublicKey() (string, error) {
+	device, err := g.device()
+	if err != nil {
+		return "", err
+	}
+	if device.PublicKey == (wgtypes.Key{}) {
+		return "", fmt.Errorf("wgpeers: у интерфейса %q нет публичного ключа", g.iface)
+	}
+	return device.PublicKey.String(), nil
+}
+
 func (g *WgCtrl) device() (*wgtypes.Device, error) {
 	device, err := g.client.Device(g.iface)
 	if err != nil {
@@ -120,13 +131,15 @@ func toPeerConfig(peer Peer) (*wgtypes.PeerConfig, error) {
 	}
 	config := &wgtypes.PeerConfig{PublicKey: key, ReplaceAllowedIPs: true, UpdateOnly: false}
 
-	if preshared := strings.TrimSpace(peer.PresharedKey); preshared != "" {
-		value, err := wgtypes.ParseKey(preshared)
+	preshared := wgtypes.Key{}
+	if value := strings.TrimSpace(peer.PresharedKey); value != "" {
+		parsed, err := wgtypes.ParseKey(value)
 		if err != nil {
 			return nil, fmt.Errorf("wgpeers: разбор общего ключа: %w", err)
 		}
-		config.PresharedKey = &value
+		preshared = parsed
 	}
+	config.PresharedKey = &preshared
 	for _, allowed := range peer.AllowedIPs {
 		_, network, err := net.ParseCIDR(strings.TrimSpace(allowed))
 		if err != nil {
