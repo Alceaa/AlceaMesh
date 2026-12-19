@@ -32,6 +32,8 @@ export default function HomeView({
   const [available, setAvailable] = useState<UpdateState | null>(null);
   const [dismissed, setDismissed] = useState("");
   const [starting, setStarting] = useState(false);
+  const [invite, setInvite] = useState("");
+  const [joining, setJoining] = useState(false);
   const autoStarted = useRef("");
 
   const installing = update?.installing ?? false;
@@ -134,6 +136,37 @@ export default function HomeView({
       await onRefresh(true);
     } catch (error) {
       onNotify("error", "Доступ", messageOf(error));
+    }
+  };
+
+  const joinNetwork = async () => {
+    const code = invite.trim();
+    if (code === "") {
+      onNotify("error", "Соединение", "Введите код приглашения");
+      return;
+    }
+    setJoining(true);
+    try {
+      const text = await mesh.joinWithInvite(code);
+      setInvite("");
+      onNotify("ok", "Соединение", text);
+      await onRefresh(false);
+    } catch (error) {
+      onNotify("error", "Соединение", messageOf(error));
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const importConfig = async () => {
+    try {
+      const summary = await mesh.importConfig();
+      if (summary?.name) {
+        onNotify("ok", "Конфигурация", "Импортировано: " + summary.name);
+      }
+      await onRefresh(false);
+    } catch (error) {
+      onNotify("error", "Конфигурация", messageOf(error));
     }
   };
 
@@ -248,13 +281,36 @@ export default function HomeView({
           </Card>
         ) : (
           <Card>
-            <div className="empty">
-              Импортируйте .conf или получите конфигурацию по коду приглашения в «Настройках» — тогда сеть Alcea
-              откроется.
+            <div className="card-body">
+              <div className="field">
+                <label>Код приглашения</label>
+                <input
+                  value={invite}
+                  onChange={(event) => setInvite(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void joinNetwork();
+                  }}
+                  placeholder="Введите полученный код"
+                />
+              </div>
+              <div className="hint">
+                Код присылает владелец сети Alcea. Приложение само создаст ключи и соберёт конфигурацию — файл .conf
+                не нужен.
+              </div>
             </div>
             <div className="card-foot">
-              <button className="btn btn-primary" onClick={onGoSettings}>
-                Открыть настройки
+              <button
+                className="btn btn-primary"
+                disabled={joining || busy || invite.trim() === ""}
+                onClick={() => void joinNetwork()}
+              >
+                {joining ? "Подключаюсь…" : "Подключиться по коду"}
+              </button>
+              <button className="btn" disabled={busy} onClick={() => void importConfig()}>
+                Импортировать .conf
+              </button>
+              <button className="btn" onClick={onGoSettings}>
+                Настройки
               </button>
             </div>
           </Card>

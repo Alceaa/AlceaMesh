@@ -80,6 +80,7 @@ func (s *DeviceService) Network() (NetworkView, error) {
 
 	client, err := newCoordinatorClient(deviceCredentials(stored))
 	if err != nil {
+		view.Signing = signingState(stored, nil)
 		view.Message = friendlyText(err, fallbackNetwork)
 		return view, nil
 	}
@@ -92,6 +93,7 @@ func (s *DeviceService) Network() (NetworkView, error) {
 		Available: stored.AcceptFiles,
 	})
 	if err != nil {
+		view.Signing = signingState(stored, nil)
 		view.Message = friendlyText(err, fallbackNetwork)
 		return view, nil
 	}

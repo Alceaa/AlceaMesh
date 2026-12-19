@@ -13,7 +13,7 @@ import (
 
 const (
 	ServerName  = "mesh.alceacore.ru"
-	MeshAddress = "10.66.66.1:7443"
+	MeshAddress = "10.77.0.1:7443"
 )
 
 var rootPEM = `

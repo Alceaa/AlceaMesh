@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/ecdh"
 	"errors"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,10 +38,73 @@ func coordinatorEndpoints() []coordclient.Endpoint {
 	if custom := strings.TrimSpace(os.Getenv("ALCEAMESH_COORDINATOR")); custom != "" {
 		return []coordclient.Endpoint{{Name: "custom", BaseURL: custom}}
 	}
-	return []coordclient.Endpoint{
-		{Name: "mesh", BaseURL: "https://" + meshAddress(), ServerName: trust.ServerName},
-		{Name: "public", BaseURL: "https://" + trust.ServerName, ServerName: trust.ServerName},
+
+	var endpoints []coordclient.Endpoint
+	seen := make(map[string]bool)
+	add := func(name, base string) {
+		base = strings.TrimSpace(base)
+		if base == "" || seen[base] {
+			return
+		}
+		seen[base] = true
+		endpoints = append(endpoints, coordclient.Endpoint{Name: name, BaseURL: base, ServerName: trust.ServerName})
 	}
+	if hub := networkHubAddress(); hub != "" {
+		add("network", "https://"+hub)
+	}
+	add("mesh", "https://"+meshAddress())
+	add("public", "https://"+trust.ServerName)
+	return endpoints
+}
+
+func networkHubAddress() string {
+	stored, err := settings.Load()
+	if err != nil || strings.TrimSpace(stored.ConfigText) == "" {
+		return ""
+	}
+	config, err := wgconf.Parse([]byte(stored.ConfigText))
+	if err != nil {
+		return ""
+	}
+	return hubAddress(config, meshAddress())
+}
+
+func hubAddress(config *wgconf.Config, mesh string) string {
+	if config == nil {
+		return ""
+	}
+	port := "7443"
+	if _, value, err := net.SplitHostPort(mesh); err == nil && value != "" {
+		port = value
+	}
+	own := netip.Addr{}
+	if parsed, err := netip.ParseAddr(config.PrimaryAddress()); err == nil {
+		own = parsed
+	}
+
+	var fallback netip.Addr
+	for _, peer := range config.Peers {
+		for _, allowed := range peer.AllowedIPs {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(allowed))
+			if err != nil || prefix.Bits() < 8 {
+				continue
+			}
+			hub := prefix.Masked().Addr().Next()
+			if !hub.IsValid() || !prefix.Contains(hub) {
+				continue
+			}
+			if own.IsValid() && prefix.Contains(own) {
+				return net.JoinHostPort(hub.String(), port)
+			}
+			if !fallback.IsValid() {
+				fallback = hub
+			}
+		}
+	}
+	if fallback.IsValid() {
+		return net.JoinHostPort(fallback.String(), port)
+	}
+	return ""
 }
 
 func newCoordinatorClient(signer coordclient.Signer) (*coordclient.Client, error) {

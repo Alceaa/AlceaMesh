@@ -13,6 +13,7 @@ import (
 	"alceacore.ru/alceamesh/internal/coordinator/api"
 	"alceacore.ru/alceamesh/internal/identity"
 	"alceacore.ru/alceamesh/internal/settings"
+	"alceacore.ru/alceamesh/internal/wgconf"
 )
 
 func newTestRegistry(t *testing.T) *coordinator.Registry {
@@ -193,6 +194,39 @@ func TestCoordinatorEndpointsPreferTheMesh(t *testing.T) {
 	custom := coordinatorEndpoints()
 	if len(custom) != 1 || custom[0].BaseURL != "http://10.66.66.1:7788" {
 		t.Errorf("custom endpoints = %+v", custom)
+	}
+}
+
+func TestHubAddressIsDerivedFromTheNetworkPool(t *testing.T) {
+	private, err := wgconf.GeneratePrivateKey()
+	if err != nil {
+		t.Fatalf("GeneratePrivateKey: %v", err)
+	}
+	text := "[Interface]\nPrivateKey = " + private + "\nAddress = 10.55.0.7/32\n\n[Peer]\nPublicKey = " +
+		strings.Repeat("A", 43) + "=\nAllowedIPs = 10.55.0.0/24\nEndpoint = 89.19.217.209:52829\n"
+	config, err := wgconf.Parse([]byte(text))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got := hubAddress(config, "10.77.0.1:7443"); got != "10.55.0.1:7443" {
+		t.Errorf("hub = %q, want the gateway of the network we belong to", got)
+	}
+	if got := hubAddress(nil, "10.77.0.1:7443"); got != "" {
+		t.Errorf("hub without a config = %q", got)
+	}
+}
+
+func TestHubAddressIgnoresAFullTunnel(t *testing.T) {
+	private, err := wgconf.GeneratePrivateKey()
+	if err != nil {
+		t.Fatalf("GeneratePrivateKey: %v", err)
+	}
+	config, err := wgconf.Parse([]byte(confText(t, private)))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got := hubAddress(config, "10.77.0.1:7443"); got != "" {
+		t.Errorf("hub = %q, want nothing for a default-route configuration", got)
 	}
 }
 
