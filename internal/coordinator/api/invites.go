@@ -56,10 +56,13 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	link := s.joinLink(code)
 	s.auditRequest(r, audit.Entry{Event: "invite", Result: "created", InviteID: invitation.ID, Detail: invitation.Label})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"invitation": invitation,
 		"code":       code,
+		"link":       link,
+		"qr":         link + "/qr.png",
 	})
 }
 

@@ -134,9 +134,14 @@
         <span class="faint">срок в часах (0 — бессрочно)</span>
       </div>
       <div id="issued" hidden class="msg ok">
-        Код приглашения: <span class="code mono" id="issued-code"></span>
-        <button class="act" id="copy-code">Скопировать</button>
-        <div class="faint">Показывается один раз. Передайте код человеку — он введёт его в приложении.</div>
+        <div>Код приглашения: <span class="code mono" id="issued-code"></span>
+          <button class="act" id="copy-code">Скопировать</button></div>
+        <div style="margin-top:8px">Ссылка: <span class="mono" id="issued-link"></span>
+          <button class="act" id="copy-link">Скопировать ссылку</button></div>
+        <img id="issued-qr" alt="QR-код приглашения"
+             style="display:block;width:180px;image-rendering:pixelated;background:#fff;padding:8px;border-radius:8px;margin:10px 0">
+        <div class="faint">Код, ссылка и QR показываются один раз: в базе хранится только хеш кода, поэтому показать
+          их повторно нельзя. Передайте их человеку — он введёт код в приложении или откроет ссылку.</div>
       </div>
       <table>
         <thead><tr><th>Метка</th><th>Состояние</th><th>Использовано</th><th>Истекает</th><th>ID</th><th></th></tr></thead>
@@ -387,6 +392,8 @@ async function createInvite(label, uses, ttlHours) {
       ttl_seconds: (Number(ttlHours) || 0) * 3600,
     });
     el('issued-code').textContent = result.code;
+    el('issued-link').textContent = result.link || '';
+    el('issued-qr').src = result.qr || '';
     el('issued').hidden = false;
     load();
   } catch (error) { say('err', String(error.message || error)); }
@@ -464,6 +471,7 @@ el('refresh').onclick = () => load();
 el('create-invite').onclick = () => createInvite(el('invite-label').value.trim(), 1, 168);
 el('l-create').onclick = () => createInvite(el('l-label').value.trim(), el('l-uses').value, el('l-ttl').value);
 el('copy-code').onclick = () => copyText(el('issued-code').textContent);
+el('copy-link').onclick = () => copyText(el('issued-link').textContent);
 el('issued-code').onclick = () => copyText(el('issued-code').textContent);
 
 for (const tab of document.querySelectorAll('.tabs button')) {

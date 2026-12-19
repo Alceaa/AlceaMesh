@@ -89,6 +89,7 @@ func cmdRun(args []string) error {
 	networkName := fs.String("network-name", "Alcea Private Network", "network name shown to clients and in the admin panel")
 	clientAllowed := fs.String("client-allowed-ips", "", "routes handed to clients, comma separated (empty = the pool only; use 0.0.0.0/0,::/0 for a full tunnel)")
 	clientDNS := fs.String("client-dns", "", "DNS servers handed to clients, comma separated (empty = none)")
+	publicURL := fs.String("public-url", "https://mesh.alceacore.ru", "address used to build invitation links handed to the owner")
 	enrollRate := fs.Int("enroll-rate", 10, "registration attempts per minute per address (0 = unlimited)")
 	enrollBurst := fs.Int("enroll-burst", 5, "how many registration attempts may happen back to back")
 	auditLog := fs.String("audit-log", "", "file for security audit events (default: the service log)")
@@ -116,6 +117,7 @@ func cmdRun(args []string) error {
 		Version:          buildversion.String(),
 		Pool:             *pool,
 		NetworkName:      strings.TrimSpace(*networkName),
+		PublicURL:        strings.TrimRight(strings.TrimSpace(*publicURL), "/"),
 		RequireSignature: !*legacyMode,
 		Nonces:           identity.NewNonceCache(identity.DefaultNonceTTL, identity.DefaultNonceLimit),
 		Limiter:          api.NewLimiter(*enrollRate, *enrollBurst, 0),

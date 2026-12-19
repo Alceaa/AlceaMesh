@@ -17,6 +17,8 @@ import (
 
 const maxBodyBytes = 1 << 20
 
+const defaultPublicURL = "https://mesh.alceacore.ru"
+
 type Server struct {
 	Registry *coordinator.Registry
 	AdminKey string
@@ -30,6 +32,7 @@ type Server struct {
 	WireGuardDNS             []string
 	WireGuardInterface       string
 	NetworkName              string
+	PublicURL                string
 
 	Interfaces func() ([]InterfaceInfo, error)
 
@@ -76,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/claim/challenge", s.withRateLimit(s.handleClaimChallenge))
 	mux.HandleFunc("POST /v1/claim", s.withRateLimit(s.handleClaim))
 	mux.HandleFunc("POST /v1/invites", s.handleCreateInvite)
+	mux.HandleFunc(joinPagePath, s.handleJoinPage)
+	mux.HandleFunc(joinQRPath, s.handleJoinQR)
 	mux.HandleFunc("GET /v1/invites", s.handleListInvites)
 	mux.HandleFunc("POST /v1/invites/{id}/revoke", s.handleRevokeInvite)
 	mux.HandleFunc("DELETE /v1/invites/{id}", s.handleDeleteInvite)
@@ -97,6 +102,8 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("GET /v1/ping", s.handlePing)
 	mux.HandleFunc("GET /v1/version", s.handleVersion)
 	mux.HandleFunc("POST /v1/enroll", s.withRateLimit(s.handleEnroll))
+	mux.HandleFunc(joinPagePath, s.handleJoinPage)
+	mux.HandleFunc(joinQRPath, s.handleJoinQR)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.auditRequest(r, audit.Entry{Event: "public", Result: "deny", Reason: "not_public", Detail: r.URL.Path})
 		writeJSON(w, http.StatusNotFound, map[string]string{

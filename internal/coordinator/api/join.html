@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Приглашение в AlceaMesh</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #0d0f14; color: #ece7dc; padding: 24px;
+    font: 16px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  .card {
+    width: 100%; max-width: 420px; background: #151821; border: 1px solid #262a35;
+    border-radius: 12px; padding: 24px; box-shadow: 0 10px 30px rgba(4, 6, 10, .55);
+  }
+  h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+  .hint { margin: 0 0 16px; color: #9a948a; font-size: 14px; }
+  .code {
+    font: 600 18px/1.4 "Cascadia Mono", Consolas, monospace; letter-spacing: .06em;
+    background: #090b10; border: 1px solid #1c2029; border-radius: 8px;
+    padding: 12px; text-align: center; word-break: break-all; user-select: all;
+  }
+  .btn {
+    display: block; width: 100%; margin-top: 12px; padding: 11px 16px; cursor: pointer;
+    background: #1b2029; color: #ece7dc; border: 1px solid #262a35; border-radius: 8px;
+    font: inherit; text-align: center; text-decoration: none;
+  }
+  .btn:hover { background: #232936; }
+  .btn.primary { background: #e2b053; border-color: #e2b053; color: #241a06; font-weight: 600; }
+  .btn.primary:hover { background: #c99a37; }
+  .qr {
+    display: block; width: 216px; height: 216px; margin: 20px auto 8px; padding: 10px;
+    background: #fff; border-radius: 10px; image-rendering: pixelated;
+  }
+  .center { text-align: center; }
+  .faint { color: #6f6a60; font-size: 13px; margin: 0; }
+  .status { min-height: 20px; margin-top: 10px; color: #57c469; font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Приглашение в AlceaMesh</h1>
+  <p class="hint">Откройте приложение → «Настройки» → «Код приглашения» → вставьте код → «Подключиться по коду».</p>
+
+  <div class="code" id="code">…</div>
+  <button class="btn" type="button" id="copy">Скопировать код</button>
+  <div class="status" id="status"></div>
+
+  <img class="qr" id="qr" alt="QR-код приглашения">
+  <p class="faint center">Наведите камеру телефона — откроется эта же страница.</p>
+
+  <a class="btn primary" id="open" href="https://alceacore.ru">Открыть в AlceaMesh</a>
+  <a class="btn" href="https://github.com/Alceaa/AlceaMesh/releases/latest">Скачать приложение</a>
+  <p class="faint center" style="margin-top:14px">Код одноразовый. Никому, кроме получателя, его передавать не нужно.</p>
+</main>
+
+<script>
+  'use strict';
+  var parts = location.pathname.split('/');
+  var code = String(parts[parts.length - 1] || '').toLowerCase();
+  var valid = /^[0-9a-f]{16,64}$/.test(code);
+
+  if (!valid) {
+    document.getElementById('code').textContent = 'код не распознан';
+    document.getElementById('copy').disabled = true;
+    document.getElementById('qr').hidden = true;
+  } else {
+    document.getElementById('code').textContent = code;
+    document.getElementById('qr').src = '/join/' + code + '/qr.png';
+    document.getElementById('open').href = 'alceamesh://join?code=' + code;
+  }
+
+  function say(text, ok) {
+    var node = document.getElementById('status');
+    node.textContent = text;
+    node.style.color = ok ? '#57c469' : '#f0655f';
+  }
+
+  document.getElementById('copy').onclick = function () {
+    if (!valid) return;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(code).then(
+        function () { say('Код скопирован', true); },
+        function () { window.prompt('Скопируйте код', code); });
+      return;
+    }
+    var area = document.createElement('textarea');
+    area.value = code;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    document.body.appendChild(area);
+    area.select();
+    var copied = false;
+    try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
+    document.body.removeChild(area);
+    if (copied) { say('Код скопирован', true); } else { window.prompt('Скопируйте код', code); }
+  };
+</script>
+</body>
+</html>
