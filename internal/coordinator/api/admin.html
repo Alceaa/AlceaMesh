@@ -393,7 +393,7 @@ async function createInvite(label, uses, ttlHours) {
     });
     el('issued-code').textContent = result.code;
     el('issued-link').textContent = result.link || '';
-    el('issued-qr').src = result.qr || '';
+    el('issued-qr').src = result.code ? '/join/' + result.code + '/qr.png' : '';
     el('issued').hidden = false;
     load();
   } catch (error) { say('err', String(error.message || error)); }
